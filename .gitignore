@@ -19,3 +19,8 @@ crytic-export/
 .DS_Store
 desktop.ini
 .vscode/
+*.egg-info/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
