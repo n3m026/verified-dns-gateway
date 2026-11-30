@@ -1,317 +1,396 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.19;
+pragma solidity 0.8.24;
 
-/// @title SecureDNSRegistry - Decentralized DNS with security controls
-/// @notice v1.0 logic ported unchanged from Truffle; hardening tracked in M2 (see README).
-contract SecureDNSRegistry {
-    /* ============ Minimal Ownable & Pausable ============ */
-    address public owner;
-    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {Nonces} from "@openzeppelin/contracts/utils/Nonces.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
-    modifier onlyOwner() {
-        require(msg.sender == owner, "Not contract owner");
-        _;
-    }
+/// @title SecureDNSRegistry
+/// @notice On-chain name -> address-record registry with commit-reveal registration,
+///         refundable anti-Sybil deposits, a sliding-window rate limit and EIP-712
+///         signed (relayed) record updates.
+/// @dev Accounting invariant (checked by M3 invariant tests):
+///      address(this).balance >= totalActiveDeposits + forfeitedWei
+///      (`>=` because ETH can be forced in via selfdestruct / coinbase).
+contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, Nonces {
+    /* ------------------------------------------------------------------ */
+    /*                              Constants                             */
+    /* ------------------------------------------------------------------ */
 
-    bool public paused;
-    event Paused(address indexed by);
-    event Unpaused(address indexed by);
+    uint256 public constant MIN_REVEAL_DELAY = 60 seconds;
+    uint256 public constant MAX_REVEAL_WINDOW = 24 hours;
 
-    modifier whenNotPaused() {
-        require(!paused, "Paused");
-        _;
-    }
+    uint256 public constant MIN_LEASE = 1 hours;
+    uint256 public constant MAX_LEASE = 365 days;
 
-    modifier whenPaused() {
-        require(paused, "Not paused");
-        _;
-    }
+    uint256 public constant RATE_WINDOW = 1 hours;
+    uint256 public constant MAX_REGS_PER_WINDOW = 5;
 
-    function pause() external onlyOwner { paused = true; emit Paused(msg.sender); }
-    function unpause() external onlyOwner { paused = false; emit Unpaused(msg.sender); }
+    uint256 public constant MAX_NAME_LENGTH = 253; // RFC 1035 presentation-format limit
+    uint256 public constant MAX_RECORD_LENGTH = 64;
+    uint256 public constant MAX_SWEEP_BATCH = 50;
 
-    /* ============ Domain Storage ============ */
+    bytes32 public constant UPDATE_TYPEHASH = keccak256(
+        "Update(bytes32 nameHash,string record,uint256 leaseSeconds,uint256 nonce,uint256 deadline)"
+    );
+
+    /* ------------------------------------------------------------------ */
+    /*                               Storage                              */
+    /* ------------------------------------------------------------------ */
+
     struct Domain {
         address owner;
-        string ip;          // can be IPv4/IPv6/IPFS hash/etc.
-        uint256 createdAt;  // block.timestamp when registered
-        uint256 lastUpdated;
-        uint256 expiresAt;  // absolute timestamp
-        uint256 depositWei; // anti-sybil deposit held by contract
+        uint64 expiresAt; // active while block.timestamp <= expiresAt
+        uint256 deposit; // refundable to the current owner on release
+        string record; // IPv4/IPv6 text; format is validated off-chain by the resolver
     }
 
-    mapping(string => Domain) private domains; // domain => Domain
-    uint256 public registrationDepositWei = 0.01 ether; // default deposit (configurable)
+    mapping(bytes32 nameHash => Domain) private _domains;
+    mapping(bytes32 commitment => uint256 committedAt) public commitments;
 
-    /* ============ Security Controls ============ */
+    /// @dev Ring buffer of each address's last MAX_REGS_PER_WINDOW registration timestamps.
+    mapping(address => uint64[MAX_REGS_PER_WINDOW]) private _regTimes;
+    mapping(address => uint256) private _regCursor;
 
-    // Gas price guard
-    uint256 public maxGasPriceWei = 20 gwei;
-    modifier withinGasLimit() {
-        require(tx.gasprice <= maxGasPriceWei, "Gas price too high");
-        _;
+    uint256 public registrationDeposit;
+    uint256 public totalActiveDeposits;
+    uint256 public forfeitedWei;
+
+    /* ------------------------------------------------------------------ */
+    /*                           Events & errors                          */
+    /* ------------------------------------------------------------------ */
+
+    event Committed(bytes32 indexed commitment, address indexed by);
+    event DomainRegistered(
+        bytes32 indexed nameHash,
+        string name,
+        address indexed owner,
+        string record,
+        uint64 expiresAt,
+        uint256 deposit
+    );
+    event DomainUpdated(bytes32 indexed nameHash, string record, uint64 expiresAt);
+    event DomainTransferred(bytes32 indexed nameHash, address indexed from, address indexed to);
+    event DomainReleased(bytes32 indexed nameHash, address indexed owner, uint256 refund);
+    event DomainExpired(bytes32 indexed nameHash, address indexed lastOwner, uint256 forfeited);
+    event DepositUpdated(uint256 newDeposit);
+    event ForfeitedWithdrawn(address indexed to, uint256 amount);
+
+    error InvalidName();
+    error InvalidRecord();
+    error InvalidLease();
+    error WrongDeposit();
+    error CommitmentExists();
+    error NoCommitment();
+    error RevealTooEarly();
+    error CommitmentExpired();
+    error NameTaken();
+    error NotActiveOwner();
+    error ZeroAddress();
+    error RateLimited();
+    error BatchTooLarge();
+    error SignatureExpired();
+    error InvalidSigner();
+    error InsufficientForfeited();
+    error TransferFailed();
+    error UnsolicitedETH();
+
+    /* ------------------------------------------------------------------ */
+    /*                             Constructor                            */
+    /* ------------------------------------------------------------------ */
+
+    constructor(address initialOwner, uint256 deposit)
+        Ownable(initialOwner)
+        EIP712("SecureDNSRegistry", "2")
+    {
+        registrationDeposit = deposit;
+        emit DepositUpdated(deposit);
     }
 
-    // Rate limiting per address (sliding window: 1 hour)
-    struct Rate {
-        uint256 windowStart; // epoch aligned to hour
-        uint256 count;       // registrations in the window
-    }
-    mapping(address => Rate) public registrationRates;
-    uint256 public maxRegsPerHour = 10;
-
-    // Whitelist (optional permissioned mode)
-    bool public whitelistEnabled = false;
-    mapping(address => bool) public whitelist;
-
-    /* ============ Bloom-like BitSet for existence check ============ */
-    // Lightweight 4096-bit bitset (128 * 32 = 4096 bits)
-    uint256 private constant BITSET_WORDS = 128;
-    uint256[BITSET_WORDS] private domainBitset;
-
-    /* ============ Events ============ */
-    event DomainRegistered(string indexed domain, address indexed owner, string ip, uint256 ttl, uint256 depositWei);
-    event DomainUpdated(string indexed domain, string ip, uint256 newExpiry);
-    event DomainTransferred(string indexed domain, address indexed from, address indexed to);
-    event DomainReleased(string indexed domain, address indexed by, uint256 refundWei);
-    event DomainExpired(string indexed domain, address indexed lastOwner, uint256 when);
-    event SuspiciousActivity(string message, address indexed actor, uint256 when);
-    event GasGuardUpdated(uint256 maxGasPriceWei);
-    event RateLimitUpdated(uint256 maxRegsPerHour);
-    event DepositUpdated(uint256 newDepositWei);
-    event WhitelistToggled(bool enabled);
-    event WhitelistUpdated(address indexed user, bool allowed);
-
-    /* ============ Constructor ============ */
-    constructor() {
-        owner = msg.sender;
-        paused = false;
+    /// @dev Plain ETH has no meaning here; only exact registration deposits are accepted.
+    receive() external payable {
+        revert UnsolicitedETH();
     }
 
-    /* ============ Admin setters ============ */
-    function transferOwnership(address newOwner) external onlyOwner {
-        require(newOwner != address(0), "Zero addr");
-        emit OwnershipTransferred(owner, newOwner);
-        owner = newOwner;
+    fallback() external payable {
+        revert UnsolicitedETH();
     }
 
-    function setMaxGasPriceWei(uint256 newMax) external onlyOwner {
-        require(newMax > 0, "Invalid");
-        maxGasPriceWei = newMax;
-        emit GasGuardUpdated(newMax);
+    /* ------------------------------------------------------------------ */
+    /*                       Commit-reveal registration                   */
+    /* ------------------------------------------------------------------ */
+
+    /// @notice Pure helper so clients compute the exact same commitment as the contract.
+    function makeCommitment(string calldata name, address registrant, bytes32 salt)
+        public
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(keccak256(bytes(name)), registrant, salt));
     }
 
-    function setMaxRegsPerHour(uint256 newMax) external onlyOwner {
-        require(newMax > 0, "Invalid");
-        maxRegsPerHour = newMax;
-        emit RateLimitUpdated(newMax);
+    /// @notice Step 1: publish a hiding commitment. Reveals nothing about the name.
+    function commit(bytes32 commitment) external whenNotPaused {
+        uint256 prev = commitments[commitment];
+        // Allow re-committing only once the previous identical commitment has gone stale.
+        if (prev != 0 && block.timestamp <= prev + MAX_REVEAL_WINDOW) revert CommitmentExists();
+        commitments[commitment] = block.timestamp;
+        emit Committed(commitment, msg.sender);
     }
 
-    function setRegistrationDepositWei(uint256 newDeposit) external onlyOwner {
-        registrationDepositWei = newDeposit;
-        emit DepositUpdated(newDeposit);
-    }
+    /// @notice Step 2: reveal and register. The commitment binds msg.sender, so a front-runner
+    ///         who copies this calldata recomputes a commitment that does not exist.
+    function register(
+        string calldata name,
+        string calldata record,
+        uint256 leaseSeconds,
+        bytes32 salt
+    ) external payable nonReentrant whenNotPaused {
+        _validateName(name);
+        _validateRecord(record);
+        _validateLease(leaseSeconds);
+        if (msg.value != registrationDeposit) revert WrongDeposit();
 
-    function toggleWhitelist(bool enabled) external onlyOwner {
-        whitelistEnabled = enabled;
-        emit WhitelistToggled(enabled);
-    }
+        bytes32 nameHash = keccak256(bytes(name));
+        bytes32 c = keccak256(abi.encode(nameHash, msg.sender, salt));
+        uint256 committedAt = commitments[c];
+        if (committedAt == 0) revert NoCommitment();
+        if (block.timestamp < committedAt + MIN_REVEAL_DELAY) revert RevealTooEarly();
+        if (block.timestamp > committedAt + MAX_REVEAL_WINDOW) revert CommitmentExpired();
+        delete commitments[c];
 
-    function setWhitelist(address user, bool allowed) external onlyOwner {
-        whitelist[user] = allowed;
-        emit WhitelistUpdated(user, allowed);
-    }
-
-    /* ============ Internal utils ============ */
-
-    function _normalize(string memory s) internal pure returns (string memory) {
-        // For demo: only trim-like behaviour by ignoring empty; true lowercasing on-chain is expensive.
-        // Expect frontend to do .trim().toLowerCase(). Here we just ensure non-empty.
-        require(bytes(s).length > 0, "Empty domain");
-        return s;
-    }
-
-    function _domainExists(string memory d) internal view returns (bool) {
-        return domains[d].owner != address(0);
-    }
-
-    function _hourBucket(uint256 ts) internal pure returns (uint256) {
-        return ts - (ts % 3600);
-    }
-
-    function _rateCheck(address who) internal {
-        Rate storage r = registrationRates[who];
-        uint256 nowBucket = _hourBucket(block.timestamp);
-        if (r.windowStart != nowBucket) {
-            r.windowStart = nowBucket;
-            r.count = 0;
+        Domain storage d = _domains[nameHash];
+        if (d.owner != address(0)) {
+            if (_isActive(d)) revert NameTaken();
+            _forfeit(nameHash, d); // expired: previous deposit is forfeited, name is reclaimable
         }
-        require(r.count < maxRegsPerHour, "Rate limit exceeded");
-        r.count += 1;
+
+        _consumeRateSlot(msg.sender);
+
+        uint64 expiresAt = SafeCast.toUint64(block.timestamp + leaseSeconds);
+        d.owner = msg.sender;
+        d.expiresAt = expiresAt;
+        d.deposit = msg.value;
+        d.record = record;
+        totalActiveDeposits += msg.value;
+
+        emit DomainRegistered(nameHash, name, msg.sender, record, expiresAt, msg.value);
     }
 
-    // Simple 2-hash bloom-like bitset setters/checkers
-    function _bitIndex(bytes32 h) internal pure returns (uint256) {
-        // 0..4095
-        return uint256(h) % (BITSET_WORDS * 32 * 8);
-    }
-    function _setBit(uint256 idx) internal {
-        uint256 word = idx / 256;
-        uint256 pos  = idx % 256;
-        domainBitset[word] |= (uint256(1) << pos);
-    }
-    function _getBit(uint256 idx) internal view returns (bool) {
-        uint256 word = idx / 256;
-        uint256 pos  = idx % 256;
-        return (domainBitset[word] & (uint256(1) << pos)) != 0;
-    }
-    function _touchBloom(string memory domain) internal {
-        bytes32 h1 = keccak256(abi.encodePacked(domain));
-        bytes32 h2 = keccak256(abi.encodePacked(domain, uint256(1337)));
-        _setBit(_bitIndex(h1));
-        _setBit(_bitIndex(h2));
-    }
-    function checkDomainExistsBloom(string calldata domain) external view returns (bool likelyExists) {
-        bytes32 h1 = keccak256(abi.encodePacked(domain));
-        bytes32 h2 = keccak256(abi.encodePacked(domain, uint256(1337)));
-        return _getBit(_bitIndex(h1)) && _getBit(_bitIndex(h2));
-    }
+    /* ------------------------------------------------------------------ */
+    /*                          Owner operations                          */
+    /* ------------------------------------------------------------------ */
 
-    /* ============ Modifiers ============ */
-    modifier onlyDomainOwner(string memory d) {
-        require(domains[d].owner == msg.sender, "Not domain owner");
-        _;
-    }
-
-    modifier registrationGuards() {
-        require(!paused, "Paused");
-        require(tx.gasprice <= maxGasPriceWei, "Gas price too high");
-        if (whitelistEnabled) {
-            require(whitelist[msg.sender], "Not whitelisted");
-        }
-        _;
-    }
-
-    /* ============ Core Functions ============ */
-
-    /// @notice Register a new domain with IP and TTL (seconds). Requires deposit (anti-sybil).
-    function registerDomain(
-        string calldata domain,
-        string calldata ip,
-        uint256 ttlSeconds
-    ) external payable whenNotPaused registrationGuards withinGasLimit {
-        string memory d = _normalize(domain);
-        require(!_domainExists(d), "Domain already registered");
-        require(ttlSeconds > 0, "TTL must be > 0");
-        require(bytes(ip).length > 0, "Empty IP");
-        _rateCheck(msg.sender);
-
-        // deposit
-        require(msg.value >= registrationDepositWei, "Insufficient deposit");
-        uint256 expiry = block.timestamp + ttlSeconds;
-
-        domains[d] = Domain({
-            owner: msg.sender,
-            ip: ip,
-            createdAt: block.timestamp,
-            lastUpdated: block.timestamp,
-            expiresAt: expiry,
-            depositWei: msg.value
-        });
-
-        _touchBloom(d);
-
-        emit DomainRegistered(d, msg.sender, ip, ttlSeconds, msg.value);
-    }
-
-    /// @notice Update IP or extend TTL (absolute expiry resets to now + ttl)
-    function updateDomain(
-        string calldata domain,
-        string calldata newIp,
-        uint256 newTtlSeconds
-    ) external whenNotPaused registrationGuards withinGasLimit onlyDomainOwner(domain) {
-        require(bytes(newIp).length > 0, "Empty IP");
-        require(newTtlSeconds > 0, "TTL must be > 0");
-
-        Domain storage dm = domains[domain];
-        dm.ip = newIp;
-        dm.expiresAt = block.timestamp + newTtlSeconds;
-        dm.lastUpdated = block.timestamp;
-
-        emit DomainUpdated(domain, newIp, dm.expiresAt);
-    }
-
-    /// @notice Transfer domain ownership to `to`
-    function transferDomain(string calldata domain, address to)
+    function update(string calldata name, string calldata record, uint256 leaseSeconds)
         external
         whenNotPaused
-        onlyDomainOwner(domain)
     {
-        require(to != address(0), "Zero addr");
-        domains[domain].owner = to;
-        domains[domain].lastUpdated = block.timestamp;
-        emit DomainTransferred(domain, msg.sender, to);
+        _update(keccak256(bytes(name)), msg.sender, record, leaseSeconds);
     }
 
-    /// @notice Release domain (delete record) and refund deposit to current owner.
-    function releaseDomain(string calldata domain) external onlyDomainOwner(domain) {
-        uint256 refund = domains[domain].depositWei;
-        address payable to = payable(msg.sender);
-        delete domains[domain];
-        // refund after deletion to prevent reentrancy on read
-        (bool ok, ) = to.call{value: refund}("");
-        require(ok, "Refund failed");
-        emit DomainReleased(domain, msg.sender, refund);
+    /// @notice Relayed update authorised by the domain owner's EIP-712 signature.
+    /// @dev Replay protection: per-owner nonce + deadline; cross-chain / cross-contract
+    ///      replay is prevented by the EIP-712 domain separator (chainId, verifyingContract).
+    function updateWithSig(
+        string calldata name,
+        string calldata record,
+        uint256 leaseSeconds,
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused {
+        if (block.timestamp > deadline) revert SignatureExpired();
+        bytes32 nameHash = keccak256(bytes(name));
+        address owner_ = _domains[nameHash].owner;
+
+        bytes32 structHash = keccak256(
+            abi.encode(
+                UPDATE_TYPEHASH,
+                nameHash,
+                keccak256(bytes(record)),
+                leaseSeconds,
+                nonces(owner_),
+                deadline
+            )
+        );
+        address signer = ECDSA.recover(_hashTypedDataV4(structHash), signature);
+        if (signer == address(0) || signer != owner_) revert InvalidSigner();
+        _useNonce(owner_);
+
+        _update(nameHash, signer, record, leaseSeconds);
     }
 
-    /// @notice View resolve; reverts if not registered or expired
-    function resolveDomain(string calldata domain) external view returns (string memory ip) {
-        Domain storage dm = domains[domain];
-        require(dm.owner != address(0), "Domain not registered");
-        require(block.timestamp <= dm.expiresAt, "Domain expired");
-        return dm.ip;
+    /// @notice Transfer an active domain. The deposit (and its refund right) moves with it.
+    function transfer(string calldata name, address to) external whenNotPaused {
+        bytes32 nameHash = keccak256(bytes(name));
+        Domain storage d = _domains[nameHash];
+        _requireActiveOwner(d, msg.sender);
+        if (to == address(0) || to == address(this)) revert ZeroAddress();
+        d.owner = to;
+        emit DomainTransferred(nameHash, msg.sender, to);
     }
 
-    /// @notice Get full domain info (even if expired; use carefully)
-    function getDomainInfo(string calldata domain)
-        external
-        view
-        returns (
-            address _owner,
-            string memory _ip,
-            uint256 _createdAt,
-            uint256 _lastUpdated,
-            uint256 _expiresAt,
-            uint256 _depositWei
-        )
-    {
-        Domain storage dm = domains[domain];
-        return (dm.owner, dm.ip, dm.createdAt, dm.lastUpdated, dm.expiresAt, dm.depositWei);
+    /// @notice Release an active domain and refund its deposit. Not pausable: exit is always open.
+    function release(string calldata name) external nonReentrant {
+        bytes32 nameHash = keccak256(bytes(name));
+        Domain storage d = _domains[nameHash];
+        _requireActiveOwner(d, msg.sender);
+
+        // Effects
+        uint256 refund = d.deposit;
+        totalActiveDeposits -= refund;
+        delete _domains[nameHash];
+        emit DomainReleased(nameHash, msg.sender, refund);
+
+        // Interaction
+        (bool ok,) = payable(msg.sender).call{value: refund}("");
+        if (!ok) revert TransferFailed();
     }
 
-    /// @notice Expiry sweeper: anyone can call to clean expired domains (gas-compensated by saving storage).
-    /// @dev Provide a small batch of domains to check; emits DomainExpired for each.
-    function sweepExpired(string[] calldata batch) external {
-        for (uint256 i = 0; i < batch.length; i++) {
-            string calldata d = batch[i];
-            Domain storage dm = domains[d];
-            if (dm.owner != address(0) && block.timestamp > dm.expiresAt) {
-                address last = dm.owner;
-                uint256 dep = dm.depositWei;
-                // No refund on expiry (anti-sybil penalty). Change policy if you want refunds:
-                // payable(last).call{value: dep}(""); (optional)
-                delete domains[d];
-                emit DomainExpired(d, last, block.timestamp);
+    /* ------------------------------------------------------------------ */
+    /*                         Permissionless upkeep                      */
+    /* ------------------------------------------------------------------ */
+
+    /// @notice Move expired domains' deposits to the forfeited pool and free their storage.
+    function sweepExpired(string[] calldata names) external {
+        if (names.length > MAX_SWEEP_BATCH) revert BatchTooLarge();
+        for (uint256 i; i < names.length; ++i) {
+            bytes32 nameHash = keccak256(bytes(names[i]));
+            Domain storage d = _domains[nameHash];
+            if (d.owner != address(0) && !_isActive(d)) {
+                _forfeit(nameHash, d);
+                delete _domains[nameHash];
             }
         }
     }
 
-    /// @notice Log suspicious activity (for off-chain dashboards to subscribe)
-    function logSuspicious(address actor, string calldata message) external {
-        emit SuspiciousActivity(message, actor, block.timestamp);
+    /* ------------------------------------------------------------------ */
+    /*                                Admin                               */
+    /* ------------------------------------------------------------------ */
+
+    /// @dev Renouncing would strand `forfeitedWei` forever; ownership can only be transferred.
+    function renounceOwnership() public view override onlyOwner {
+        revert ZeroAddress();
     }
 
-    /* ============ Fallback ============ */
-    receive() external payable {}
-    fallback() external payable {}
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    /// @notice Applies to future registrations only; existing deposits keep their stored amount.
+    function setRegistrationDeposit(uint256 newDeposit) external onlyOwner {
+        registrationDeposit = newDeposit;
+        emit DepositUpdated(newDeposit);
+    }
+
+    /// @notice Withdraw forfeited deposits. Bounded by `forfeitedWei`, so active deposits
+    ///         (and any force-sent ETH) are unreachable through this path.
+    function withdrawForfeited(address payable to, uint256 amount) external nonReentrant onlyOwner {
+        if (to == address(0)) revert ZeroAddress();
+        if (amount > forfeitedWei) revert InsufficientForfeited();
+        forfeitedWei -= amount;
+        emit ForfeitedWithdrawn(to, amount);
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert TransferFailed();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*                                Views                               */
+    /* ------------------------------------------------------------------ */
+
+    /// @notice Resolve a name. Returns `active = false` instead of reverting for missing or
+    ///         expired names, so resolvers can answer NXDOMAIN without try/catch.
+    function resolve(string calldata name)
+        external
+        view
+        returns (bool active, string memory record, uint64 expiresAt)
+    {
+        Domain storage d = _domains[keccak256(bytes(name))];
+        if (d.owner == address(0) || !_isActive(d)) return (false, "", d.expiresAt);
+        return (true, d.record, d.expiresAt);
+    }
+
+    function getDomain(bytes32 nameHash) external view returns (Domain memory) {
+        return _domains[nameHash];
+    }
+
+    function domainSeparator() external view returns (bytes32) {
+        return _domainSeparatorV4();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*                              Internals                             */
+    /* ------------------------------------------------------------------ */
+
+    function _update(bytes32 nameHash, address caller, string calldata record, uint256 leaseSeconds)
+        internal
+    {
+        _validateRecord(record);
+        _validateLease(leaseSeconds);
+        Domain storage d = _domains[nameHash];
+        _requireActiveOwner(d, caller);
+        uint64 expiresAt = SafeCast.toUint64(block.timestamp + leaseSeconds);
+        d.record = record;
+        d.expiresAt = expiresAt;
+        emit DomainUpdated(nameHash, record, expiresAt);
+    }
+
+    function _forfeit(bytes32 nameHash, Domain storage d) internal {
+        uint256 dep = d.deposit;
+        totalActiveDeposits -= dep;
+        forfeitedWei += dep;
+        emit DomainExpired(nameHash, d.owner, dep);
+    }
+
+    function _isActive(Domain storage d) internal view returns (bool) {
+        return block.timestamp <= d.expiresAt;
+    }
+
+    function _requireActiveOwner(Domain storage d, address who) internal view {
+        if (d.owner == address(0) || d.owner != who || !_isActive(d)) revert NotActiveOwner();
+    }
+
+    /// @dev Exact sliding window: the slot about to be overwritten holds the oldest of the
+    ///      last MAX_REGS_PER_WINDOW registrations; it must be older than RATE_WINDOW.
+    function _consumeRateSlot(address who) internal {
+        uint256 cursor = _regCursor[who];
+        uint64 oldest = _regTimes[who][cursor];
+        if (oldest != 0 && block.timestamp < uint256(oldest) + RATE_WINDOW) revert RateLimited();
+        _regTimes[who][cursor] = SafeCast.toUint64(block.timestamp);
+        _regCursor[who] = (cursor + 1) % MAX_REGS_PER_WINDOW;
+    }
+
+    /// @dev Canonical lowercase LDH names only (simplified: no IDNA/punycode handling) (a-z, 0-9, '-', '.'), so case/variant
+    ///      spoofing ("EXAMPLE.dns" vs "example.dns") is impossible by construction.
+    function _validateName(string calldata name) internal pure {
+        bytes calldata b = bytes(name);
+        uint256 len = b.length;
+        if (len == 0 || len > MAX_NAME_LENGTH) revert InvalidName();
+        if (b[0] == "." || b[len - 1] == "." || b[0] == "-" || b[len - 1] == "-") {
+            revert InvalidName();
+        }
+        for (uint256 i; i < len; ++i) {
+            bytes1 c = b[i];
+            // Index math is safe: b[0] and b[len-1] are neither '.' nor '-' (checked above).
+            bool ok = (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+                || (c == "-" && b[i - 1] != "." && b[i + 1] != ".") || (c == "." && b[i - 1] != ".");
+            if (!ok) revert InvalidName();
+        }
+    }
+
+    function _validateRecord(string calldata record) internal pure {
+        uint256 len = bytes(record).length;
+        if (len == 0 || len > MAX_RECORD_LENGTH) revert InvalidRecord();
+    }
+
+    function _validateLease(uint256 leaseSeconds) internal pure {
+        if (leaseSeconds < MIN_LEASE || leaseSeconds > MAX_LEASE) revert InvalidLease();
+    }
 }
