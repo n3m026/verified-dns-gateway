@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FOUNDRY_VERSION: v1.10.1
+  SLITHER_VERSION: 0.11.6
+  HALMOS_VERSION: 0.3.3
+
+# Third-party actions are pinned to full commit SHAs (tag in trailing comment).
+jobs:
+  forge:
+    name: Build, lint, test, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Toolchain
+        run: forge --version
+
+      - name: Format check
+        run: forge fmt --check
+
+      - name: Build
+        run: forge build --sizes
+
+      - name: Lint (fail on warnings)
+        run: forge lint --deny warnings
+
+      - name: Test (CI profile - 5k fuzz runs, 1000x128 invariant runs)
+        run: forge test --profile ci -vvv
+
+      - name: Coverage
+        run: |
+          forge coverage --no-match-coverage "(test|script)/" \
+            --report summary --report lcov | tee coverage.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^\|' coverage.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lcov
+          path: lcov.info
+          retention-days: 14
+
+  slither:
+    name: Slither (fail on low+)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Slither
+        run: pip install "slither-analyzer==${SLITHER_VERSION}"
+
+      # Intentional findings are suppressed per call site (see SECURITY_AUDIT.md);
+      # any new Low/Medium/High finding fails the job.
+      - name: Slither
+        run: slither . --config-file slither.config.json --fail-low
+
+  halmos:
+    name: Halmos symbolic tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Halmos
+        run: pip install "halmos==${HALMOS_VERSION}"
+
+      - name: Halmos
+        run: halmos --contract SecureDNSRegistryHalmosTest
