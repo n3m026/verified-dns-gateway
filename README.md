@@ -1,15 +1,16 @@
 # verified-dns-gateway
 
-On-chain DNS registry (Solidity, Foundry): v2.0 rewrite in progress.
+On-chain DNS registry (Solidity, Foundry) with a UDP + DNS-over-HTTPS resolver (Python):
+v2.0 rewrite in progress.
 
-> **Status: M3 of 5, contract verified with tests, invariants, Halmos and Slither.** This is a
-> self-review, not a third-party audit. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md). Do not
-> deploy it outside a local chain.
+> **Status: M4 of 5.** The contract is verified with tests, invariants, Halmos and Slither;
+> the resolver answers live DNS queries from it. This is a self-review, not a third-party
+> audit. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md). Do not deploy it outside a local chain.
 
 ## What the contract does
 
 `src/SecureDNSRegistry.sol` maps a canonical lowercase name to a short address record
-(IPv4/IPv6 text). The DNS resolver proxy (M4) validates the record format.
+(IPv4/IPv6 text). The [resolver](#resolver) validates the record format.
 
 | Control | Mechanism |
 |---|---|
@@ -53,7 +54,8 @@ Accounting invariant: `address(this).balance >= totalActiveDeposits + forfeitedW
 
 CI (`.github/workflows/ci.yml`, `ubuntu-latest`) runs `forge fmt --check`, `forge build`,
 `forge lint --deny warnings`, `forge test --profile ci`, `forge coverage`,
-`slither --fail-low` and `halmos` on every push and pull request.
+`slither --fail-low`, `halmos`, and for the resolver `bandit` + `pytest` (including Anvil
+end-to-end tests) on every push and pull request.
 
 ## Tests
 
@@ -89,12 +91,74 @@ forge script script/Deploy.s.sol \
   --private-key <anvil account 0 key printed by anvil>
 ```
 
+## Resolver
+
+`resolver/` is an asyncio service that answers DNS for one managed TLD (default `.bdns`)
+straight from `SecureDNSRegistry.resolve()` over JSON-RPC (`web3.py`), on two transports:
+
+- **UDP** on `127.0.0.1:5300`
+- **DoH (RFC 8484)** on `http://127.0.0.1:8053/dns-query`, both `GET ?dns=<base64url>` and
+  `POST` with `Content-Type: application/dns-message`. Pass `--tls-cert/--tls-key` for HTTPS,
+  or terminate TLS in a reverse proxy.
+
+```mermaid
+flowchart LR
+  C[Client] -->|UDP / DoH| R[Resolver]
+  R -->|name under .bdns| K{TTL cache}
+  K -->|miss| A[(SecureDNSRegistry on Anvil)]
+  R -->|other names, only if --upstream set| U[Upstream DNS]
+```
+
+| Behaviour | Detail |
+|---|---|
+| Managed TLD | Names under `--zone` are answered **only** from the contract and are never forwarded. Unregistered or expired names get `NXDOMAIN` + SOA. Chain errors get `SERVFAIL` |
+| Other names | `REFUSED` by default. Forwarded only when `--upstream host[:port]` is set |
+| Records | IPv4 record → `A`, IPv6 → `AAAA`, other types → `NODATA`. Lookup is case-insensitive; the contract stores lowercase |
+| Answer TTL / cache | `min(--max-cache-ttl, expiresAt − block.timestamp)`, so a cached answer never outlives the lease. Negative answers cached for `--negative-ttl` |
+| Consistency | `resolve()` and `block.timestamp` are read at the same pinned block |
+| Abuse limits | Binds loopback by default and warns loudly if bound publicly with forwarding (open resolver). Queries capped at 1232 bytes. UDP answers capped at 512 bytes, or the client's EDNS size up to 1232, with `TC` set when too big. At most 256 in-flight datagrams |
+| Malformed input | UDP: no header → dropped; bad body → header-only `FORMERR` (never larger than the query; DNS responses are never answered). DoH: `400`; wrong media type `415`; body > 1232 B `413`; `GET` parameter too long `414` |
+
+Run it against the local deploy:
+
+```bash
+cd resolver && pip install -e ".[dev]"
+python -m bdns_resolver --registry <deployed address> --rpc-url http://127.0.0.1:8545
+dig @127.0.0.1 -p 5300 example.bdns A
+```
+
+### Resolver tests
+
+59 pytest tests, 97% branch coverage, Bandit: 0 issues.
+
+| File | Covers |
+|---|---|
+| `tests/test_anvil_integration.py` | Real Anvil chain and contract bytecode: live registration resolves, expiry boundary (`block.timestamp == expiresAt` answers with TTL 0, `+1` gives NXDOMAIN), TTL tracks lease, chain down gives SERVFAIL, full CLI over UDP and DoH |
+| `tests/test_cache.py` | TTL math, eviction exactly at deadline, cached answer never outlives the lease, negative caching |
+| `tests/test_core.py` | Records, NODATA, NXDOMAIN, case folding, apex SOA, FORMERR/NOTIMP/REFUSED, EDNS, TC truncation, 2,000 random and bit-flipped packets |
+| `tests/test_doh.py` | RFC 8484 GET and POST, `Cache-Control: max-age`, 400/405/413/414/415 |
+| `tests/test_udp_upstream.py` | Real sockets; **no upstream leak**: with forwarding on, no `.bdns` query (hit, miss, odd case, deep label, apex, lookalike TLD) reaches the upstream spy; overload drop; public-bind warning |
+
+Mutation check: making `.bdns` fall through to upstream, letting the cache TTL ignore the
+lease, or skipping the DoH Content-Type check each fails the suite.
+
+Not covered by tests: the TLS context setup (`--tls-cert`) and the upstream TC-bit → TCP
+retry.
+
+Known limitations:
+
+- Record changes or releases made before expiry are seen only after the cached entry ages
+  out (≤ `--max-cache-ttl`, default 30 s). Event-driven invalidation is not implemented.
+- Cache lifetime is measured on the local clock, starting from chain time at fetch. A chain
+  whose clock jumps (e.g. `anvil` time travel) can be ahead of a cached entry.
+- There is no TCP DNS listener. A truncated UDP answer can be retried over DoH.
+
 ## Roadmap
 
 1. **M1** Foundry migration + baseline tests ✅
 2. **M2** Contract hardening + unit and exploit tests ✅
 3. **M3** Invariant fuzzing, Halmos, Slither, CI ✅
-4. **M4** UDP / DoH resolver proxy (Python)
+4. **M4** UDP / DoH resolver proxy (Python) ✅
 5. **M5** Monochrome dashboard + `docker compose` stack
 
 ## License
