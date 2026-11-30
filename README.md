@@ -2,8 +2,8 @@
 
 On-chain DNS registry (Solidity, Foundry): v2.0 rewrite in progress.
 
-> **Status: M2 of 5, contract hardened.** Unit and exploit tests pass locally. Invariant
-> fuzzing, Halmos, Slither and CI arrive in M3. Until then, treat it as unaudited and do not
+> **Status: M3 of 5, contract verified with tests, invariants, Halmos and Slither.** This is a
+> self-review, not a third-party audit. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md). Do not
 > deploy it outside a local chain.
 
 ## What the contract does
@@ -24,7 +24,7 @@ On-chain DNS registry (Solidity, Foundry): v2.0 rewrite in progress.
 | Admin | `Ownable2Step` (renounce disabled), `Pausable`. `release` stays callable while paused |
 
 Accounting invariant: `address(this).balance >= totalActiveDeposits + forfeitedWei`
-(`>=` because ETH can be force-sent via `selfdestruct`). M3 checks it with stateful fuzzing.
+(`>=` because ETH can be force-sent via `selfdestruct`). Checked by stateful invariants and Halmos.
 
 ### Known limitations
 
@@ -40,11 +40,28 @@ Accounting invariant: `address(this).balance >= totalActiveDeposits + forfeitedW
 - Expiry uses `block.timestamp`. Validator skew of a few seconds is small next to the 60 s
   reveal delay and the hour-scale leases.
 
+## Verification
+
+| Layer | Result |
+|---|---|
+| Unit + exploit tests | 47 pass |
+| Stateful invariants | 5 properties, 128,000 handler calls in the CI profile, 0 violations |
+| Halmos | 9 symbolic `check_*` properties pass |
+| Coverage | 100% lines, statements, branches, functions |
+| Slither | 0 findings at `--fail-low` (11 triaged per call site) |
+| Mutation check | 5 hand-injected bugs, all caught |
+
+CI (`.github/workflows/ci.yml`, `ubuntu-latest`) runs `forge fmt --check`, `forge build`,
+`forge lint --deny warnings`, `forge test --profile ci`, `forge coverage`,
+`slither --fail-low` and `halmos` on every push and pull request.
+
 ## Tests
 
 | Suite | Content |
 |---|---|
 | `test/SecureDNSRegistry.t.sol` | Functional unit tests, plus the four v1.0 `test_KnownDefect_*` tests flipped into `test_Fixed_*` security assertions |
+| `test/invariant/` | Multi-actor stateful handler with a ghost model: properties (a) no hijack, (b) solvency, (c) deposit bookkeeping and sliding rate limit |
+| `test/halmos/` | Symbolic checks for ownership, expiry, commitment binding and deposit accounting |
 | `test/Exploits.t.sol` | Reentrant refund and withdraw, non-owner takeover (fuzzed), expiry boundary, EIP-712 replay (same chain, cross-chain, cross-contract, expired, post-transfer, malleable high-s, forged), commit front-running, fixed-bucket vs sliding-window flood, Sybil cost, plain and forced ETH |
 
 ## Quickstart (Linux / WSL2)
@@ -56,6 +73,11 @@ cd verified-dns-gateway
 forge build
 forge test -vv
 forge coverage --no-match-coverage "(test|script)/"
+forge test --profile ci                         # 5k fuzz runs, 1000x128 invariant runs
+
+pip install slither-analyzer==0.11.6 halmos==0.3.3
+slither . --config-file slither.config.json --fail-low
+halmos --contract SecureDNSRegistryHalmosTest
 ```
 
 Local deploy:
@@ -71,7 +93,7 @@ forge script script/Deploy.s.sol \
 
 1. **M1** Foundry migration + baseline tests ✅
 2. **M2** Contract hardening + unit and exploit tests ✅
-3. **M3** Invariant fuzzing, Halmos, Slither, CI
+3. **M3** Invariant fuzzing, Halmos, Slither, CI ✅
 4. **M4** UDP / DoH resolver proxy (Python)
 5. **M5** Monochrome dashboard + `docker compose` stack
 
