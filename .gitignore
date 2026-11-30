@@ -24,3 +24,8 @@ desktop.ini
 .coverage
 coverage.xml
 htmlcov/
+
+# Dashboard
+node_modules/
+dashboard/dist/
+*.tsbuildinfo
