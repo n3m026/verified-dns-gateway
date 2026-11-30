@@ -8,6 +8,10 @@ RUN npm run build && rm -f dist/config.json
 
 # ---- serve: unprivileged nginx (uid 101), static files only ----
 FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+# The pinned base lags Alpine security releases (Trivy: 64 fixable HIGH/CRITICAL incl.
+# brotli, openssl, musl); apply them, then return to the unprivileged nginx user.
+USER root
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /src/dist /usr/share/nginx/html
