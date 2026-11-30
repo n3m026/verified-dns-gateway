@@ -8,10 +8,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-# Upgrade the base image's pip (scanner hygiene), install the app, then drop root.
-RUN pip install --upgrade pip \
+# Apply Debian security updates to the pinned base (e.g. libzstd1), install the app, then
+# remove packaging tools the service never uses at runtime (pip vendors setuptools code that
+# Trivy flags) and drop root.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
  && pip install . \
- && rm -rf /app/src /app/build \
+ && python -m pip uninstall -y setuptools wheel pip \
+ && rm -rf /app/src /app/build /root/.cache \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin bdns
 
 USER 10001

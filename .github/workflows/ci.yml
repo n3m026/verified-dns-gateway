@@ -212,6 +212,7 @@ jobs:
       # lib/ holds third-party Solidity submodules (forge-std, OpenZeppelin) whose own dev
       # tooling is never built or shipped here.
       - name: Trivy filesystem scan (vulns, secrets, misconfig)
+        if: success() || failure() # report repo findings even if an image scan failed
         run: |
           docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE"             fs --no-progress --scanners vuln,secret,misconfig             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1             --skip-dirs /src/lib /src
 
