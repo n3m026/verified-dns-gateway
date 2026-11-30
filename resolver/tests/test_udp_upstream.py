@@ -162,3 +162,13 @@ def test_public_bind_warns_open_resolver(caplog):
         assert caplog.records == []
         _warn_if_public("UDP", "0.0.0.0", Upstream("1.1.1.1"))  # nosec B104 - asserting the warning
     assert "OPEN RESOLVER" in caplog.records[0].getMessage()
+
+
+def test_registry_address_from_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("BDNS_REGISTRY", raising=False)
+    f = tmp_path / "registry-address"
+    f.write_text("0x5FbDB2315678afecb367f032d93F642f64180aa3\n")
+    args = parse_args(["--registry-file", str(f)])
+    assert args.registry == "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+    with pytest.raises(SystemExit):
+        parse_args(["--registry-file", str(tmp_path / "missing")])

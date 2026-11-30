@@ -26,6 +26,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="bdns-resolver", description=__doc__)
     p.add_argument("--rpc-url", default=_env("RPC_URL", "http://127.0.0.1:8545"))
     p.add_argument("--registry", default=_env("REGISTRY"), help="SecureDNSRegistry address")
+    p.add_argument(
+        "--registry-file",
+        default=_env("REGISTRY_FILE"),
+        help="file containing the address (e.g. written by the compose deployer)",
+    )
     p.add_argument("--zone", default=_env("ZONE", "bdns"), help="managed TLD (never forwarded)")
     p.add_argument("--udp-host", default=_env("UDP_HOST", "127.0.0.1"))
     p.add_argument("--udp-port", type=int, default=int(_env("UDP_PORT", "5300") or 5300))
@@ -42,8 +47,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--log-level", default=_env("LOG_LEVEL", "INFO"))
     args = p.parse_args(argv)
+    if not args.registry and args.registry_file:
+        try:
+            with open(args.registry_file, encoding="utf-8") as fh:
+                args.registry = fh.read().strip()
+        except OSError as exc:
+            p.error(f"cannot read --registry-file: {exc}")
     if not args.registry:
-        p.error("--registry (or BDNS_REGISTRY) is required")
+        p.error("--registry, BDNS_REGISTRY or --registry-file is required")
     return args
 
 
