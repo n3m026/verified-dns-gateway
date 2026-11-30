@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bdns-resolver"
+version = "0.1.0"
+description = "UDP + DNS-over-HTTPS (RFC 8484) resolver for names stored in SecureDNSRegistry"
+requires-python = ">=3.11"
+license = "MIT"
+# Application, not a library: dependencies are pinned for reproducible builds.
+dependencies = [
+  "dnspython==2.9.2",
+  "web3==8.0.0",
+  "aiohttp==3.14.5",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-cov==7.1.0",
+  "bandit==1.9.4",
+]
+
+[project.scripts]
+bdns-resolver = "bdns_resolver.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+  # emitted inside web3's aiohttp session setup on Python >= 3.12.7; not our code
+  "ignore:enable_cleanup_closed ignored:DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["bdns_resolver"]
+branch = true
