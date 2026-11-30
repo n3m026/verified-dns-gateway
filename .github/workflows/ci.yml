@@ -18,6 +18,9 @@ env:
   SLITHER_VERSION: 0.11.6
   HALMOS_VERSION: 0.3.3
   PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  # Trivy runs from its official image pinned by digest (no third-party action).
+  TRIVY_IMAGE: aquasec/trivy:0.69.0@sha256:33f816d414b9d582d25bb737ffa4a632ae34e222f7ec1b50252cef0ce2266006
 
 # Third-party actions are pinned to full commit SHAs (tag in trailing comment).
 jobs:
@@ -147,3 +150,100 @@ jobs:
         env:
           REQUIRE_ANVIL: "1"
         run: pytest --cov --cov-report=term-missing
+
+  dashboard:
+    name: Dashboard (lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # forge artifact for the ABI-drift test
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Build contract artifact
+        working-directory: .
+        run: forge build --skip test --skip script
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Test (ABI drift check may not skip)
+        env:
+          REQUIRE_ARTIFACT: "1"
+        run: npm test
+      - run: npm run build
+
+  container-security:
+    name: Container images + Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build images
+        run: |
+          docker build -t bdns-resolver:ci resolver
+          docker build -t bdns-dashboard:ci dashboard
+          docker image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep bdns-
+
+      - name: Trivy image scan (HIGH,CRITICAL; fail on fixable)
+        run: |
+          for img in bdns-resolver:ci bdns-dashboard:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"               image --no-progress --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$img"
+          done
+
+      # lib/ holds third-party Solidity submodules (forge-std, OpenZeppelin) whose own dev
+      # tooling is never built or shipped here.
+      - name: Trivy filesystem scan (vulns, secrets, misconfig)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE"             fs --no-progress --scanners vuln,secret,misconfig             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1             --skip-dirs /src/lib /src
+
+  stack-smoke:
+    name: docker compose end-to-end smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: docker compose up
+        run: docker compose up -d --build
+
+      - name: Smoke test (deploy, DoH/UDP resolution, dashboard headers)
+        run: python3 scripts/smoke_test.py
+
+      - name: Hardening is applied
+        run: |
+          for svc in resolver dashboard anvil; do
+            id=$(docker compose ps -q "$svc")
+            docker inspect "$id" --format "$svc ro={{.HostConfig.ReadonlyRootfs}} capdrop={{.HostConfig.CapDrop}} secopt={{.HostConfig.SecurityOpt}} user={{.Config.User}}"
+            test "$(docker inspect "$id" --format '{{.HostConfig.ReadonlyRootfs}}')" = "true"
+          done
+          test "$(docker compose ps --all --format '{{.State}} {{.ExitCode}}' deployer)" = "exited 0"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
