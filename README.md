@@ -1,165 +1,189 @@
 # verified-dns-gateway
 
-On-chain DNS registry (Solidity, Foundry) with a UDP + DNS-over-HTTPS resolver (Python):
-v2.0 rewrite in progress.
+**Repository:** https://github.com/n3m026/verified-dns-gateway
 
-> **Status: M4 of 5.** The contract is verified with tests, invariants, Halmos and Slither;
-> the resolver answers live DNS queries from it. This is a self-review, not a third-party
-> audit. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md). Do not deploy it outside a local chain.
+A DNS registry whose records live in a Solidity contract (`SecureDNSRegistry`), with a
+resolver that answers real DNS queries (UDP and DNS-over-HTTPS, RFC 8484) from that
+contract, and a read-only monitoring dashboard. The contract is checked with unit,
+exploit, fuzz, stateful-invariant and Halmos symbolic tests and Slither. The whole stack
+starts with one command.
 
-## What the contract does
+> This is a portfolio and research project. The security review is a **self-review, not a
+> third-party audit** ([SECURITY_AUDIT.md](SECURITY_AUDIT.md)). The compose stack uses
+> Anvil's public test keys and is for local use only.
 
-`src/SecureDNSRegistry.sol` maps a canonical lowercase name to a short address record
-(IPv4/IPv6 text). The [resolver](#resolver) validates the record format.
-
-| Control | Mechanism |
+| Document | Content |
 |---|---|
-| Front-running | Commit-reveal: `commitment = keccak256(abi.encode(keccak256(name), msg.sender, salt))`, reveal allowed only between 60 s and 24 h after the commit |
-| Sybil registration | Exact refundable deposit per name (`registrationDeposit`, default 0.01 ETH) |
-| Flooding | Exact sliding window: 5 registrations per address per rolling hour (ring buffer, O(1) gas) |
-| Hijacking | Only the active owner can update, transfer or release. Expired names can be re-registered, and the old deposit is forfeited |
-| Gasless updates | EIP-712 `updateWithSig`: per-owner nonce, deadline, and a domain separator bound to chainId and contract; low-s signatures enforced (OpenZeppelin ECDSA) |
-| Reentrancy | Checks-Effects-Interactions plus `nonReentrant` on `register`, `release`, `withdrawForfeited` |
-| Fund safety | `receive`/`fallback` revert. `totalActiveDeposits` and `forfeitedWei` are tracked explicitly. Admin can withdraw only up to `forfeitedWei` |
-| Name spoofing | Only `[a-z0-9.-]` names, no empty labels, no leading or trailing `-` or `.` |
-| Admin | `Ownable2Step` (renounce disabled), `Pausable`. `release` stays callable while paused |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Commit-reveal lifecycle, resolution flow, compose topology, CI jobs (Mermaid) |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | STRIDE for contract, resolver, dashboard and supply chain, each mitigation mapped to a test |
+| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | Contract scope, findings fixed, Slither triage, mutation check, limits of the verification |
 
-Accounting invariant: `address(this).balance >= totalActiveDeposits + forfeitedWei`
-(`>=` because ETH can be force-sent via `selfdestruct`). Checked by stateful invariants and Halmos.
+## Quickstart: one command
 
-### Known limitations
+Requires Docker with Compose v2.
 
-- Name validation is simplified LDH. It does no IDNA/punycode handling, and it does not
-  enforce the 63-byte label limit.
-- There is no grace period: a domain can be re-registered one second after it expires.
-- A domain owned by a contract that rejects ETH cannot `release`. Its deposit is forfeited
-  at expiry.
-- The per-address rate limit can be bypassed with many addresses. The deposit is what
-  makes a Sybil flood cost `N × deposit`.
-- The admin is trusted to pause and to set the deposit for future registrations. The admin
-  cannot touch active deposits.
-- Expiry uses `block.timestamp`. Validator skew of a few seconds is small next to the 60 s
-  reveal delay and the hour-scale leases.
+```bash
+git clone --recurse-submodules https://github.com/n3m026/verified-dns-gateway.git
+cd verified-dns-gateway
+docker compose up --build
+```
 
-## Verification
+| Service | Address | What it is |
+|---|---|---|
+| `anvil` | `http://127.0.0.1:8545` | Local EVM node (chain 31337) |
+| `deployer` | one-shot | Deploys the registry, seeds `example.bdns` → `192.0.2.10` and `v6.bdns` → `2001:db8::10` through commit-reveal |
+| `resolver` | UDP `127.0.0.1:5300`, DoH `http://127.0.0.1:8053/dns-query` | Answers `.bdns` from the contract |
+| `dashboard` | `http://127.0.0.1:8080` | Live contract health, domain lookup, decoded event log, optional wallet |
+
+```bash
+dig @127.0.0.1 -p 5300 example.bdns A +short        # 192.0.2.10
+python3 scripts/smoke_test.py                       # 12 end-to-end checks
+```
+
+## Verified results
+
+Every number below comes from a real run: local Foundry 1.10.1, and the GitHub Actions
+`ubuntu-latest` jobs in `.github/workflows/ci.yml`.
 
 | Layer | Result |
 |---|---|
-| Unit + exploit tests | 47 pass |
-| Stateful invariants | 5 properties, 128,000 handler calls in the CI profile, 0 violations |
-| Halmos | 9 symbolic `check_*` properties pass |
-| Coverage | 100% lines, statements, branches, functions |
-| Slither | 0 findings at `--fail-low` (11 triaged per call site) |
-| Mutation check | 5 hand-injected bugs, all caught |
+| Forge tests | 48 pass: 22 unit, 25 exploit, 1 invariant suite with 5 properties |
+| Fuzzing (CI profile) | 5,000 runs per fuzz test; invariants 1,000 runs × 128 calls = **128,000 calls, 0 violations** |
+| Halmos | **9/9** symbolic `check_*` properties |
+| Contract coverage | **100%** lines (140/140), statements (188/188), branches (25/25), functions (27/27) |
+| Slither 0.11.6 | **0 findings** at `--fail-low`; 11 intentional ones triaged per call site |
+| Mutation check | 5 contract bugs, 3 resolver bugs and 1 ABI drift injected by hand; all caught |
+| Resolver | **60 pytest pass, 97% branch coverage**, Bandit 0 issues, incl. Anvil end-to-end tests |
+| Dashboard | 43 vitest tests (incl. ABI-drift check against the forge artifact), ESLint, typecheck, `npm audit` 0 vulnerabilities |
+| Containers | Trivy image + filesystem scans fail CI on fixable HIGH/CRITICAL; findings fixed (resolver: libzstd1, setuptools; dashboard: 64 Alpine packages) |
+| Compose smoke | **12/12 checks** in CI; resolver, dashboard and anvil verified read-only, `cap_drop: ALL`, `no-new-privileges`, non-root |
 
-CI (`.github/workflows/ci.yml`, `ubuntu-latest`) runs `forge fmt --check`, `forge build`,
-`forge lint --deny warnings`, `forge test --profile ci`, `forge coverage`,
-`slither --fail-low`, `halmos`, and for the resolver `bandit` + `pytest` (including Anvil
-end-to-end tests) on every push and pull request.
+### Gas (forge gas report, `SecureDNSRegistry`)
 
-## Tests
+Deployment: 2,371,126 gas (11,278 bytes).
 
-| Suite | Content |
+| Function | Min | Median | Max |
+|---|---:|---:|---:|
+| `commit` | 23,733 | 47,890 | 47,890 |
+| `register` | 30,725 | 163,506 | 181,766 |
+| `update` | 25,288 | 28,043 | 39,249 |
+| `updateWithSig` | 27,316 | 36,593 | 65,816 |
+| `transfer` | 27,186 | 27,414 | 32,593 |
+| `release` | 29,716 | 29,857 | 57,289 |
+| `sweepExpired` | 36,123 | 67,945 | 67,945 |
+| `withdrawForfeited` | 29,142 | 31,514 | 43,169 |
+| `resolve` (view) | 3,480 | 6,423 | 6,423 |
+
+Minimums are revert paths exercised by the exploit tests. Reproduce with
+`forge test --gas-report --no-match-path "test/invariant/*"`.
+
+## Components
+
+### Contract: `src/SecureDNSRegistry.sol`
+
+| Control | Mechanism |
 |---|---|
-| `test/SecureDNSRegistry.t.sol` | Functional unit tests, plus the four v1.0 `test_KnownDefect_*` tests flipped into `test_Fixed_*` security assertions |
-| `test/invariant/` | Multi-actor stateful handler with a ghost model: properties (a) no hijack, (b) solvency, (c) deposit bookkeeping and sliding rate limit |
-| `test/halmos/` | Symbolic checks for ownership, expiry, commitment binding and deposit accounting |
-| `test/Exploits.t.sol` | Reentrant refund and withdraw, non-owner takeover (fuzzed), expiry boundary, EIP-712 replay (same chain, cross-chain, cross-contract, expired, post-transfer, malleable high-s, forged), commit front-running, fixed-bucket vs sliding-window flood, Sybil cost, plain and forced ETH |
+| Front-running | Commit-reveal: `keccak256(abi.encode(keccak256(name), msg.sender, salt))`, reveal 60 s to 24 h after commit |
+| Sybil registration | Exact refundable deposit per name (default 0.01 ETH) |
+| Flooding | Exact sliding window: 5 registrations per address per rolling hour (ring buffer, O(1) gas) |
+| Hijacking | Only the active owner can update, transfer or release; expired names can be reclaimed and the old deposit is forfeited |
+| Gasless updates | EIP-712 `updateWithSig`: per-owner nonce, deadline, domain separator bound to chain and contract; low-s enforced |
+| Reentrancy | Checks-Effects-Interactions + `nonReentrant` on `register`, `release`, `withdrawForfeited` |
+| Fund safety | `receive`/`fallback` revert; `totalActiveDeposits` and `forfeitedWei` tracked; admin withdraws only `forfeitedWei` |
+| Name spoofing | Canonical lowercase LDH names only |
+| Admin | `Ownable2Step` (renounce disabled), `Pausable`; `release` works while paused |
 
-## Quickstart (Linux / WSL2)
+Accounting invariant: `address(this).balance >= totalActiveDeposits + forfeitedWei`
+(`>=` because ETH can be force-sent via `selfdestruct`).
 
-```bash
-curl -L https://foundry.paradigm.xyz | bash && foundryup
-git clone --recurse-submodules https://github.com/n3m026/verified-dns-gateway.git
-cd verified-dns-gateway
-forge build
-forge test -vv
-forge coverage --no-match-coverage "(test|script)/"
-forge test --profile ci                         # 5k fuzz runs, 1000x128 invariant runs
+### Resolver: `resolver/`
 
-pip install slither-analyzer==0.11.6 halmos==0.3.3
-slither . --config-file slither.config.json --fail-low
-halmos --contract SecureDNSRegistryHalmosTest
-```
+Answers names under the managed TLD (default `.bdns`) **only** from the contract. They are
+never forwarded upstream, even when the chain is unreachable (`SERVFAIL`). Other names get
+`REFUSED` unless `--upstream` is set. Answer TTL is `min(--max-cache-ttl,
+expiresAt − block.timestamp)`, read at one pinned block, so a cached answer never outlives
+the lease.
 
-Local deploy:
+Abuse limits:
+- binds `127.0.0.1` by default, and warns if it is bound publicly with forwarding on
+- 1232-byte query cap
+- UDP answers capped at 512 bytes or the client's EDNS size up to 1232, with `TC` set beyond that
+- FORMERR replies are never larger than the query
+- at most 256 in-flight datagrams
 
-```bash
-anvil                                   # terminal 1
-forge script script/Deploy.s.sol \
-  --rpc-url http://127.0.0.1:8545 --broadcast \
-  --private-key <anvil account 0 key printed by anvil>
-```
-
-## Resolver
-
-`resolver/` is an asyncio service that answers DNS for one managed TLD (default `.bdns`)
-straight from `SecureDNSRegistry.resolve()` over JSON-RPC (`web3.py`), on two transports:
-
-- **UDP** on `127.0.0.1:5300`
-- **DoH (RFC 8484)** on `http://127.0.0.1:8053/dns-query`, both `GET ?dns=<base64url>` and
-  `POST` with `Content-Type: application/dns-message`. Pass `--tls-cert/--tls-key` for HTTPS,
-  or terminate TLS in a reverse proxy.
-
-```mermaid
-flowchart LR
-  C[Client] -->|UDP / DoH| R[Resolver]
-  R -->|name under .bdns| K{TTL cache}
-  K -->|miss| A[(SecureDNSRegistry on Anvil)]
-  R -->|other names, only if --upstream set| U[Upstream DNS]
-```
-
-| Behaviour | Detail |
-|---|---|
-| Managed TLD | Names under `--zone` are answered **only** from the contract and are never forwarded. Unregistered or expired names get `NXDOMAIN` + SOA. Chain errors get `SERVFAIL` |
-| Other names | `REFUSED` by default. Forwarded only when `--upstream host[:port]` is set |
-| Records | IPv4 record → `A`, IPv6 → `AAAA`, other types → `NODATA`. Lookup is case-insensitive; the contract stores lowercase |
-| Answer TTL / cache | `min(--max-cache-ttl, expiresAt − block.timestamp)`, so a cached answer never outlives the lease. Negative answers cached for `--negative-ttl` |
-| Consistency | `resolve()` and `block.timestamp` are read at the same pinned block |
-| Abuse limits | Binds loopback by default and warns loudly if bound publicly with forwarding (open resolver). Queries capped at 1232 bytes. UDP answers capped at 512 bytes, or the client's EDNS size up to 1232, with `TC` set when too big. At most 256 in-flight datagrams |
-| Malformed input | UDP: no header → dropped; bad body → header-only `FORMERR` (never larger than the query; DNS responses are never answered). DoH: `400`; wrong media type `415`; body > 1232 B `413`; `GET` parameter too long `414` |
-
-Run it against the local deploy:
+DoH answers `GET ?dns=` and `POST application/dns-message`, and returns 400/405/413/414/415
+on bad input.
 
 ```bash
 cd resolver && pip install -e ".[dev]"
-python -m bdns_resolver --registry <deployed address> --rpc-url http://127.0.0.1:8545
-dig @127.0.0.1 -p 5300 example.bdns A
+python -m bdns_resolver --registry <address> --rpc-url http://127.0.0.1:8545
 ```
 
-### Resolver tests
+### Dashboard: `dashboard/`
 
-59 pytest tests, 97% branch coverage, Bandit: 0 issues.
+Vite + React + TypeScript + viem with no backend:
+- reads go straight to the RPC every block
+- writes (commit, reveal, update, release) are signed only by the user's own EIP-1193
+  wallet; without a wallet the app is fully read-only
 
-| File | Covers |
+Hardening:
+- strict CSP with no `unsafe-inline` or `unsafe-eval`
+- raw-HTML sinks banned by ESLint and a grep check
+- attacker-controlled on-chain strings rendered as text
+- non-root nginx on a read-only filesystem
+
+Event names for hash-only events (`DomainUpdated`, `DomainTransferred`, `DomainReleased`,
+`DomainExpired`) are recovered from `DomainRegistered`.
+
+## Test suites
+
+| Suite | Content |
 |---|---|
-| `tests/test_anvil_integration.py` | Real Anvil chain and contract bytecode: live registration resolves, expiry boundary (`block.timestamp == expiresAt` answers with TTL 0, `+1` gives NXDOMAIN), TTL tracks lease, chain down gives SERVFAIL, full CLI over UDP and DoH |
-| `tests/test_cache.py` | TTL math, eviction exactly at deadline, cached answer never outlives the lease, negative caching |
-| `tests/test_core.py` | Records, NODATA, NXDOMAIN, case folding, apex SOA, FORMERR/NOTIMP/REFUSED, EDNS, TC truncation, 2,000 random and bit-flipped packets |
-| `tests/test_doh.py` | RFC 8484 GET and POST, `Cache-Control: max-age`, 400/405/413/414/415 |
-| `tests/test_udp_upstream.py` | Real sockets; **no upstream leak**: with forwarding on, no `.bdns` query (hit, miss, odd case, deep label, apex, lookalike TLD) reaches the upstream spy; overload drop; public-bind warning |
+| `test/SecureDNSRegistry.t.sol` | Unit tests, plus the four v1.0 `test_KnownDefect_*` tests flipped into `test_Fixed_*` security assertions |
+| `test/Exploits.t.sol` | Reentrancy, fuzzed takeover, expiry boundary, EIP-712 replay (cross-chain, cross-contract, high-s, forged), front-running, flood, forced ETH |
+| `test/invariant/` | Multi-actor handler with a ghost model: (a) no hijack, (b) solvency, (c) deposit bookkeeping and sliding rate limit |
+| `test/halmos/` | Symbolic ownership, expiry, commitment binding and deposit accounting |
+| `resolver/tests/` | Anvil end-to-end, cache expiry, malformed packets, RFC 8484, no upstream leak |
+| `dashboard/src/**/*.test.ts(x)` | Name rules, commitment fixture, config validation, panels against a fake chain, hostile strings, ABI drift |
+| `scripts/smoke_test.py` | Compose stack end to end (stdlib only) |
 
-Mutation check: making `.bdns` fall through to upstream, letting the cache TTL ignore the
-lease, or skipping the DoH Content-Type check each fails the suite.
+## Develop and verify locally
 
-Not covered by tests: the TLS context setup (`--tls-cert`) and the upstream TC-bit → TCP
-retry.
+```bash
+# contract
+forge build && forge test -vv
+forge test --profile ci                                   # 5k fuzz, 1000x128 invariants
+forge coverage --no-match-coverage "(test|script)/"
+pip install slither-analyzer==0.11.6 halmos==0.3.3
+slither . --config-file slither.config.json --fail-low
+halmos --contract SecureDNSRegistryHalmosTest
 
-Known limitations:
+# resolver (needs anvil + forge on PATH for the end-to-end tests)
+cd resolver && pip install -e ".[dev]" && bandit -r src && REQUIRE_ANVIL=1 pytest --cov
 
-- Record changes or releases made before expiry are seen only after the cached entry ages
-  out (≤ `--max-cache-ttl`, default 30 s). Event-driven invalidation is not implemented.
-- Cache lifetime is measured on the local clock, starting from chain time at fetch. A chain
-  whose clock jumps (e.g. `anvil` time travel) can be ahead of a cached entry.
-- There is no TCP DNS listener. A truncated UDP answer can be retried over DoH.
+# dashboard
+cd dashboard && npm ci && npm run lint && npm run typecheck && npm test && npm run build
+```
 
-## Roadmap
+## Limitations
 
-1. **M1** Foundry migration + baseline tests ✅
-2. **M2** Contract hardening + unit and exploit tests ✅
-3. **M3** Invariant fuzzing, Halmos, Slither, CI ✅
-4. **M4** UDP / DoH resolver proxy (Python) ✅
-5. **M5** Monochrome dashboard + `docker compose` stack
+- **Self-review only.** Halmos checks start from a fixed setup, and the invariant fuzzing
+  explores 3 actors × 8 names. Neither is a proof over all states (see
+  [SECURITY_AUDIT.md](SECURITY_AUDIT.md#limits-of-this-verification)).
+- **Contract:** simplified name rules (no IDNA, 63-byte label limit not enforced); no grace
+  period after expiry; the per-address rate limit is bypassable with many addresses (the
+  deposit sets the cost); the admin is trusted to pause and set future deposits; a domain
+  owned by a contract that rejects ETH cannot `release`.
+- **Resolver:**
+  - an update or release made before expiry is visible only after the cached answer ages
+    out (≤ 30 s by default); there is no event-driven cache invalidation
+  - no TCP DNS listener
+  - TLS setup and the upstream TCP retry are not covered by tests
+- **Dashboard:** the wallet flows (connect, chain switch, signing) need a browser wallet and
+  are not exercised in CI. The CSP `connect-src` is fixed to the local Anvil RPC.
+- **Stack:** the compose deployment uses public Anvil keys, has no TLS, and is meant for
+  `127.0.0.1` only. Image scans gate on fixable vulnerabilities; unfixed upstream CVEs are
+  not blocked.
 
 ## License
 

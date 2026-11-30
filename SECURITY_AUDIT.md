@@ -10,7 +10,7 @@
 | Contract | `src/SecureDNSRegistry.sol` (single contract; OpenZeppelin v5.7.0 dependencies treated as trusted) |
 | Compiler | solc 0.8.24, optimizer 200 runs, EVM `cancun` |
 | Tooling | Foundry 1.10.1 · Slither 0.11.6 · Halmos 0.3.3 |
-| Out of scope | Off-chain resolver (`resolver/`, tested separately; see README), dashboard (M5), OpenZeppelin internals |
+| Out of scope | Off-chain resolver and dashboard (covered in [THREAT_MODEL.md](THREAT_MODEL.md) and the README), OpenZeppelin internals |
 
 ## Verification summary
 
