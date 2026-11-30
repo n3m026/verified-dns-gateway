@@ -11,6 +11,9 @@ optimizer_runs = 200
 # Deterministic builds for reproducible gas/bytecode reports
 bytecode_hash = "none"
 cbor_metadata = false
+# forge >=1.10 defaults this to true, which turns `new X` in tests into the deployCode
+# cheatcode; Halmos cannot execute that, so keep real CREATE semantics.
+dynamic_test_linking = false
 
 [fuzz]
 runs = 256
