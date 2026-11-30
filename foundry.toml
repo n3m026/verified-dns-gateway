@@ -29,3 +29,9 @@ depth = 128
 
 [fmt]
 line_length = 100
+
+[lint]
+# block-timestamp is triaged per call site with `slither-disable-next-line timestamp`;
+# Slither runs in CI with --fail-low, so any NEW timestamp comparison still fails the build.
+# Rationale: SECURITY_AUDIT.md#timestamp
+exclude_lints = ["block-timestamp"]

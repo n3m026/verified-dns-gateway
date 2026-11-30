@@ -137,6 +137,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
     function commit(bytes32 commitment) external whenNotPaused {
         uint256 prev = commitments[commitment];
         // Allow re-committing only once the previous identical commitment has gone stale.
+        // slither-disable-next-line timestamp
         if (prev != 0 && block.timestamp <= prev + MAX_REVEAL_WINDOW) revert CommitmentExists();
         commitments[commitment] = block.timestamp;
         emit Committed(commitment, msg.sender);
@@ -159,7 +160,9 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         bytes32 c = keccak256(abi.encode(nameHash, msg.sender, salt));
         uint256 committedAt = commitments[c];
         if (committedAt == 0) revert NoCommitment();
+        // slither-disable-next-line timestamp
         if (block.timestamp < committedAt + MIN_REVEAL_DELAY) revert RevealTooEarly();
+        // slither-disable-next-line timestamp
         if (block.timestamp > committedAt + MAX_REVEAL_WINDOW) revert CommitmentExpired();
         delete commitments[c];
 
@@ -202,6 +205,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         uint256 deadline,
         bytes calldata signature
     ) external whenNotPaused {
+        // slither-disable-next-line timestamp
         if (block.timestamp > deadline) revert SignatureExpired();
         bytes32 nameHash = keccak256(bytes(name));
         address owner_ = _domains[nameHash].owner;
@@ -246,6 +250,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         emit DomainReleased(nameHash, msg.sender, refund);
 
         // Interaction
+        // slither-disable-next-line low-level-calls -- call is the recommended ETH transfer
         (bool ok,) = payable(msg.sender).call{value: refund}("");
         if (!ok) revert TransferFailed();
     }
@@ -257,13 +262,23 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
     /// @notice Move expired domains' deposits to the forfeited pool and free their storage.
     function sweepExpired(string[] calldata names) external {
         if (names.length > MAX_SWEEP_BATCH) revert BatchTooLarge();
+        uint256 swept = 0;
         for (uint256 i; i < names.length; ++i) {
             bytes32 nameHash = keccak256(bytes(names[i]));
             Domain storage d = _domains[nameHash];
+            // slither-disable-next-line timestamp
             if (d.owner != address(0) && !_isActive(d)) {
-                _forfeit(nameHash, d);
+                uint256 dep = d.deposit;
+                swept += dep;
+                emit DomainExpired(nameHash, d.owner, dep);
+                // slither-disable-next-line costly-loop -- freeing the slot is the point of sweeping
                 delete _domains[nameHash];
             }
+        }
+        // Accounting is written once per batch, not once per name (Slither costly-loop).
+        if (swept != 0) {
+            totalActiveDeposits -= swept;
+            forfeitedWei += swept;
         }
     }
 
@@ -297,6 +312,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         if (amount > forfeitedWei) revert InsufficientForfeited();
         forfeitedWei -= amount;
         emit ForfeitedWithdrawn(to, amount);
+        // slither-disable-next-line low-level-calls -- call is the recommended ETH transfer
         (bool ok,) = to.call{value: amount}("");
         if (!ok) revert TransferFailed();
     }
@@ -313,6 +329,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         returns (bool active, string memory record, uint64 expiresAt)
     {
         Domain storage d = _domains[keccak256(bytes(name))];
+        // slither-disable-next-line timestamp
         if (d.owner == address(0) || !_isActive(d)) return (false, "", d.expiresAt);
         return (true, d.record, d.expiresAt);
     }
@@ -350,10 +367,12 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
     }
 
     function _isActive(Domain storage d) internal view returns (bool) {
+        // slither-disable-next-line timestamp
         return block.timestamp <= d.expiresAt;
     }
 
     function _requireActiveOwner(Domain storage d, address who) internal view {
+        // slither-disable-next-line timestamp
         if (d.owner == address(0) || d.owner != who || !_isActive(d)) revert NotActiveOwner();
     }
 
@@ -362,13 +381,15 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
     function _consumeRateSlot(address who) internal {
         uint256 cursor = _regCursor[who];
         uint64 oldest = _regTimes[who][cursor];
+        // slither-disable-next-line timestamp
         if (oldest != 0 && block.timestamp < uint256(oldest) + RATE_WINDOW) revert RateLimited();
         _regTimes[who][cursor] = SafeCast.toUint64(block.timestamp);
         _regCursor[who] = (cursor + 1) % MAX_REGS_PER_WINDOW;
     }
 
-    /// @dev Canonical lowercase LDH names only (simplified: no IDNA/punycode handling) (a-z, 0-9, '-', '.'), so case/variant
-    ///      spoofing ("EXAMPLE.dns" vs "example.dns") is impossible by construction.
+    /// @dev Canonical lowercase LDH names only (a-z, 0-9, '-', '.'), so case/variant spoofing
+    ///      ("EXAMPLE.dns" vs "example.dns") is impossible by construction.
+    ///      Simplified: no IDNA/punycode handling, 63-byte label limit not enforced.
     function _validateName(string calldata name) internal pure {
         bytes calldata b = bytes(name);
         uint256 len = b.length;
@@ -381,6 +402,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
             // Index math is safe: b[0] and b[len-1] are neither '.' nor '-' (checked above).
             bool ok = (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
                 || (c == "-" && b[i - 1] != "." && b[i + 1] != ".") || (c == "." && b[i - 1] != ".");
+            // forge-lint: disable-next-line(require-revert-in-loop) -- fail fast on bad input
             if (!ok) revert InvalidName();
         }
     }
