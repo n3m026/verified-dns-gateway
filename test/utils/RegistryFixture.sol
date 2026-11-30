@@ -47,7 +47,7 @@ abstract contract RegistryFixture is Test {
     /// Full commit -> wait MIN_REVEAL_DELAY -> reveal flow.
     function _registerOn(SecureDNSRegistry r, address who, string memory name) internal {
         _commit(r, who, name);
-        vm.warp(block.timestamp + r.MIN_REVEAL_DELAY());
+        vm.warp(vm.getBlockTimestamp() + r.MIN_REVEAL_DELAY());
         _reveal(r, who, name);
     }
 

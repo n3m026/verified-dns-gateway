@@ -15,7 +15,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
         (bool active, string memory rec, uint64 exp) = reg.resolve(NAME);
         assertTrue(active);
         assertEq(rec, REC);
-        assertEq(exp, block.timestamp + LEASE);
+        assertEq(exp, vm.getBlockTimestamp() + LEASE);
         SecureDNSRegistry.Domain memory d = reg.getDomain(_h(NAME));
         assertEq(d.owner, alice);
         assertEq(d.deposit, DEPOSIT);
@@ -27,10 +27,10 @@ contract SecureDNSRegistryTest is RegistryFixture {
         bytes32 salt = _salt(alice, NAME);
         vm.prank(alice);
         reg.commit(reg.makeCommitment(NAME, alice, salt));
-        vm.warp(block.timestamp + 60);
+        vm.warp(vm.getBlockTimestamp() + 60);
         vm.expectEmit(address(reg));
         emit SecureDNSRegistry.DomainRegistered(
-            _h(NAME), NAME, alice, REC, uint64(block.timestamp + LEASE), DEPOSIT
+            _h(NAME), NAME, alice, REC, uint64(vm.getBlockTimestamp() + LEASE), DEPOSIT
         );
         vm.prank(alice);
         reg.register{value: DEPOSIT}(NAME, REC, LEASE, salt);
@@ -44,12 +44,12 @@ contract SecureDNSRegistryTest is RegistryFixture {
 
     function test_UpdateChangesRecordAndExtendsLease() public {
         _register(alice, NAME);
-        vm.warp(block.timestamp + 10 days);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
         vm.prank(alice);
         reg.update(NAME, EVIL, 90 days);
         (, string memory rec, uint64 exp) = reg.resolve(NAME);
         assertEq(rec, EVIL);
-        assertEq(exp, block.timestamp + 90 days);
+        assertEq(exp, vm.getBlockTimestamp() + 90 days);
     }
 
     function test_ReleaseRefundsDepositExactlyOnce() public {
@@ -91,7 +91,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
         bytes32 salt = _salt(alice, NAME);
         vm.prank(alice);
         reg.commit(reg.makeCommitment(NAME, alice, salt));
-        vm.warp(block.timestamp + 60);
+        vm.warp(vm.getBlockTimestamp() + 60);
         vm.startPrank(alice);
         vm.expectRevert(SecureDNSRegistry.WrongDeposit.selector);
         reg.register{value: DEPOSIT - 1}(NAME, REC, LEASE, salt);
@@ -102,7 +102,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
 
     function test_RevertWhen_RecordInvalid() public {
         _commit(reg, alice, NAME);
-        vm.warp(block.timestamp + 60);
+        vm.warp(vm.getBlockTimestamp() + 60);
         vm.startPrank(alice);
         vm.expectRevert(SecureDNSRegistry.InvalidRecord.selector);
         reg.register{value: DEPOSIT}(NAME, "", LEASE, _salt(alice, NAME));
@@ -115,7 +115,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
     function testFuzz_RevertWhen_LeaseOutOfBounds(uint256 lease) public {
         vm.assume(lease < reg.MIN_LEASE() || lease > reg.MAX_LEASE());
         _commit(reg, alice, NAME);
-        vm.warp(block.timestamp + 60);
+        vm.warp(vm.getBlockTimestamp() + 60);
         vm.prank(alice);
         vm.expectRevert(SecureDNSRegistry.InvalidLease.selector);
         reg.register{value: DEPOSIT}(NAME, REC, lease, _salt(alice, NAME));
@@ -196,7 +196,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
     function test_Fixed_ForfeitedWithdrawableByAdminOnly_ActiveDepositsUntouchable() public {
         _register(alice, NAME);
         _register(bob, "bob.dns");
-        vm.warp(block.timestamp + LEASE + 1);
+        vm.warp(vm.getBlockTimestamp() + LEASE + 1);
         string[] memory batch = new string[](1);
         batch[0] = NAME;
         reg.sweepExpired(batch); // forfeits alice; bob's lease also elapsed but is not swept
@@ -248,7 +248,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
         ];
         for (uint256 i; i < bad.length; ++i) {
             _commit(reg, mallory, bad[i]);
-            vm.warp(block.timestamp + 60);
+            vm.warp(vm.getBlockTimestamp() + 60);
             vm.prank(mallory);
             vm.expectRevert(SecureDNSRegistry.InvalidName.selector);
             reg.register{value: DEPOSIT}(bad[i], REC, LEASE, _salt(mallory, bad[i]));
@@ -276,7 +276,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
 
     function test_WithdrawForfeitedRecipientChecks() public {
         _register(alice, NAME);
-        vm.warp(block.timestamp + LEASE + 1);
+        vm.warp(vm.getBlockTimestamp() + LEASE + 1);
         string[] memory batch = new string[](1);
         batch[0] = NAME;
         reg.sweepExpired(batch);
