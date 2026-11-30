@@ -1,0 +1,12 @@
+# Build context for docker/deployer (repo root): only Solidity sources are needed.
+.git
+**/node_modules
+dashboard
+resolver
+out
+cache
+broadcast
+crytic-export
+test
+**/.venv
+**/__pycache__
