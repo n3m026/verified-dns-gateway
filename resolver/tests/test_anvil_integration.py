@@ -22,7 +22,7 @@ from web3 import Web3
 
 from bdns_resolver.cache import TTLCache
 from bdns_resolver.core import Resolver
-from bdns_resolver.registry import Web3Registry
+from bdns_resolver.registry import RpcRegistry
 from bdns_resolver.udp import start_udp
 
 REPO = Path(__file__).resolve().parents[2]
@@ -97,7 +97,7 @@ async def _ask(port: int, name: str, rdtype: str = "A") -> dns.message.Message:
 
 
 async def _serve(url: str, address: str, max_ttl: int):
-    resolver = Resolver(Web3Registry(url, address), TTLCache(max_ttl, 0), "bdns")
+    resolver = Resolver(RpcRegistry(url, address), TTLCache(max_ttl, 0), "bdns")
     transport, _ = await start_udp(resolver, "127.0.0.1", 0)
     return transport, transport.get_extra_info("sockname")[1]
 
@@ -140,7 +140,7 @@ async def test_answer_ttl_tracks_chain_lease(chain):
 
 async def test_chain_down_is_servfail(chain):
     resolver = Resolver(
-        Web3Registry(f"http://127.0.0.1:{_free_port()}", chain[1].address, timeout=0.5),
+        RpcRegistry(f"http://127.0.0.1:{_free_port()}", chain[1].address, timeout=0.5),
         TTLCache(30, 5), "bdns",
     )
     transport, _ = await start_udp(resolver, "127.0.0.1", 0)
@@ -189,3 +189,143 @@ async def test_cli_serves_udp_and_doh_end_to_end(chain):
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+# ----------------------------------------------------- tampered RPC responses
+
+
+class TamperingRpc:
+    """JSON-RPC proxy in front of Anvil that rewrites selected results (a lying RPC node)."""
+
+    def __init__(self, upstream: str, mutate) -> None:
+        self.upstream, self.mutate = upstream, mutate
+
+    async def __aenter__(self) -> str:
+        from aiohttp import ClientSession, web
+
+        async def handle(request: web.Request) -> web.Response:
+            body = await request.json()
+            async with ClientSession() as s, s.post(self.upstream, json=body) as r:
+                reply = await r.json()
+            if "result" in reply:
+                reply["result"] = self.mutate(body["method"], reply["result"])
+            return web.json_response(reply)
+
+        app = web.Application()
+        app.router.add_post("/", handle)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        site = web.TCPSite(self._runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # noqa: SLF001
+        return f"http://127.0.0.1:{port}"
+
+    async def __aexit__(self, *exc) -> None:
+        await self._runner.cleanup()
+
+
+REAL_IP, FORGED_IP = "192.0.2.77", "203.0.11.3"  # same length: RLP structure unchanged
+
+
+def _swap_ip(text: str) -> str:
+    return text.replace(REAL_IP.encode().hex(), FORGED_IP.encode().hex())
+
+
+def _forge_value(method, result):
+    if method == "eth_getProof":
+        for item in result["storageProof"]:
+            item["value"] = _swap_ip(item["value"])
+    return result
+
+
+def _forge_value_and_proof_nodes(method, result):
+    if method == "eth_getProof":
+        for item in result["storageProof"]:
+            item["value"] = _swap_ip(item["value"])
+            item["proof"] = [_swap_ip(n) for n in item["proof"]]
+    return result
+
+
+def _forge_storage_hash(method, result):
+    if method == "eth_getProof":
+        result["storageHash"] = "0x" + "11" * 32
+    return result
+
+
+def _drop_account_proof(method, result):
+    if method == "eth_getProof":
+        result["accountProof"] = []
+    return result
+
+
+def _forge_state_root(method, result):
+    if method == "eth_getBlockByNumber":
+        result["stateRoot"] = "0x" + "22" * 32
+    return result
+
+
+async def _ask_via(url: str, address: str, name: str) -> dns.message.Message:
+    resolver = Resolver(RpcRegistry(url, address), TTLCache(0, 0), "bdns")
+    transport, _ = await start_udp(resolver, "127.0.0.1", 0)
+    try:
+        return await _ask(transport.get_extra_info("sockname")[1], name)
+    finally:
+        transport.close()
+
+
+async def test_forged_rpc_responses_always_servfail(chain):
+    w3, reg, _alice, url = chain
+    _register(w3, reg, w3.eth.accounts[2], "proof.bdns", REAL_IP)
+
+    async with TamperingRpc(url, lambda m, r: r) as honest:  # control: proxy, no tampering
+        r = await _ask_via(honest, reg.address, "proof.bdns.")
+        assert r.answer[0][0].address == REAL_IP
+
+    for mutate in (
+        _forge_value,
+        _forge_value_and_proof_nodes,
+        _forge_storage_hash,
+        _drop_account_proof,
+        _forge_state_root,
+    ):
+        async with TamperingRpc(url, mutate) as lying:
+            r = await _ask_via(lying, reg.address, "proof.bdns.")
+            assert r.rcode() == dns.rcode.SERVFAIL, mutate.__name__
+            assert not r.answer, mutate.__name__
+
+
+# ------------------------------------------------- event-driven invalidation
+
+
+async def test_onchain_update_invalidates_cache_within_2s(chain):
+    import asyncio
+
+    from bdns_resolver import invalidation
+
+    w3, reg, _alice, url = chain
+    owner = w3.eth.accounts[3]
+    _register(w3, reg, owner, "live.bdns", "192.0.2.80")
+    registry = RpcRegistry(url, reg.address)
+    cache = TTLCache(300, 5)  # a 300 s TTL: only an event can make the change visible fast
+    resolver = Resolver(registry, cache, "bdns")
+    transport, _ = await start_udp(resolver, "127.0.0.1", 0)
+    port = transport.get_extra_info("sockname")[1]
+    poller = asyncio.create_task(invalidation.run(registry, cache, interval=1.0))
+    try:
+        await asyncio.sleep(0.2)  # poller's first pass records the head block
+        r = await _ask(port, "live.bdns.")
+        assert r.answer[0][0].address == "192.0.2.80" and r.answer[0].ttl > 2
+
+        tx = reg.functions.update("live.bdns", "192.0.2.81", LEASE).transact({"from": owner})
+        w3.eth.wait_for_transaction_receipt(tx)
+        start = time.monotonic()
+        while True:
+            r = await _ask(port, "live.bdns.")
+            if r.answer and r.answer[0][0].address == "192.0.2.81":
+                break
+            assert time.monotonic() - start < 2.0, "update not visible within 2 s"
+            await asyncio.sleep(0.05)
+        assert time.monotonic() - start < 2.0
+    finally:
+        poller.cancel()
+        transport.close()

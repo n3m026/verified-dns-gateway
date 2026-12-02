@@ -11,8 +11,11 @@ import ssl
 
 from .cache import TTLCache
 from .core import Resolver, Upstream
+from . import invalidation
 from .doh import start_doh
-from .registry import Web3Registry
+from .registry import RpcRegistry
+from .rrl import ResponseRateLimiter
+from .tcp import start_tcp
 from .udp import start_udp
 
 log = logging.getLogger("bdns_resolver")
@@ -82,12 +85,9 @@ def _warn_if_public(kind: str, host: str, upstream: Upstream | None) -> None:
 
 async def serve(args: argparse.Namespace) -> None:
     upstream = _upstream(args.upstream)
-    resolver = Resolver(
-        Web3Registry(args.rpc_url, args.registry),
-        TTLCache(args.max_cache_ttl, args.negative_ttl),
-        zone=args.zone,
-        upstream=upstream,
-    )
+    registry = RpcRegistry(args.rpc_url, args.registry)
+    cache = TTLCache(args.max_cache_ttl, args.negative_ttl)
+    resolver = Resolver(registry, cache, zone=args.zone, upstream=upstream)
     ctx = None
     if args.tls_cert:
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
@@ -95,17 +95,23 @@ async def serve(args: argparse.Namespace) -> None:
         ctx.load_cert_chain(args.tls_cert, args.tls_key)
     _warn_if_public("UDP", args.udp_host, upstream)
     _warn_if_public("DoH", args.doh_host, upstream)
-    transport, _ = await start_udp(resolver, args.udp_host, args.udp_port)
+    transport, _ = await start_udp(
+        resolver, args.udp_host, args.udp_port, rrl=ResponseRateLimiter()
+    )
+    tcp = await start_tcp(resolver, args.udp_host, args.udp_port)
     runner = await start_doh(resolver, args.doh_host, args.doh_port, ctx)
+    poller = asyncio.create_task(invalidation.run(registry, cache))
     log.info(
-        "zone=.%s udp=%s:%d doh=%s://%s:%d/dns-query upstream=%s",
+        "zone=.%s udp+tcp=%s:%d doh=%s://%s:%d/dns-query upstream=%s",
         args.zone, args.udp_host, args.udp_port, "https" if ctx else "http",
         args.doh_host, args.doh_port, args.upstream or "disabled",
     )
     try:
         await asyncio.Event().wait()
     finally:
+        poller.cancel()
         transport.close()
+        tcp.close()
         await runner.cleanup()
 
 

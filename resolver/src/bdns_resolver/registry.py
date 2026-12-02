@@ -1,39 +1,42 @@
-"""Read-only access to SecureDNSRegistry.resolve()."""
+"""Proof-verified reads of SecureDNSRegistry storage over plain JSON-RPC.
+
+The resolver never trusts `eth_call` results. For each lookup it pins one block, fetches that
+block's header and an EIP-1186 proof (`eth_getProof`) for the domain's storage slots, and
+decodes the record only after the Merkle-Patricia proofs verify against the header's
+stateRoot (see proof.py for the remaining header trust).
+"""
 
 from __future__ import annotations
 
 import asyncio
+import itertools
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import aiohttp
-from web3 import AsyncHTTPProvider, AsyncWeb3
+from eth_hash.auto import keccak
 
-# Only the single view function the resolver needs; keeps this package independent of
-# forge build artifacts.
-REGISTRY_ABI = [
-    {
-        "type": "function",
-        "name": "resolve",
-        "stateMutability": "view",
-        "inputs": [{"name": "name", "type": "string"}],
-        "outputs": [
-            {"name": "active", "type": "bool"},
-            {"name": "record", "type": "string"},
-            {"name": "expiresAt", "type": "uint64"},
-        ],
-    }
-]
+from .proof import ProofError, verify_storage
+
+# Storage layout of SecureDNSRegistry (pinned by test_StorageLayoutPinned in the forge suite).
+DOMAINS_SLOT = 5  # mapping(bytes32 nameHash => Domain)
+# Domain: base+0 = owner (bytes 0..19) | expiresAt (uint64, bytes 20..27); base+1 = deposit;
+#         base+2 = record (Solidity string)
+MAX_RECORD_LENGTH = 64  # contract-enforced, so a long record spans at most 2 data slots
+
+_ADDR_MASK = (1 << 160) - 1
+_U64_MASK = (1 << 64) - 1
 
 
 @dataclass(frozen=True)
 class Lookup:
-    """Result of one on-chain lookup, evaluated at block timestamp `chain_now`."""
+    """Result of one verified lookup, evaluated at block timestamp `chain_now`."""
 
     active: bool
     record: str
     expires_at: int
     chain_now: int
+    block: int = 0  # block number the proof was verified at
 
     @property
     def remaining(self) -> int:
@@ -46,31 +49,84 @@ class Registry(Protocol):
 
 
 class RegistryError(Exception):
-    """Chain unreachable or returned something unusable."""
+    """Chain unreachable or erroring (an outage). Eligible for RFC 8767 serve-stale."""
 
 
-class Web3Registry:
+def name_hash(name: str) -> bytes:
+    return keccak(name.encode())
+
+
+def domain_slots(name: str) -> tuple[int, int, int]:
+    """(packed owner/expiresAt slot, record slot, first long-string data slot)."""
+    base = int.from_bytes(keccak(name_hash(name) + DOMAINS_SLOT.to_bytes(32, "big")), "big")
+    record = base + 2
+    data = int.from_bytes(keccak(record.to_bytes(32, "big")), "big")
+    return base, record, data
+
+
+def decode_string(word: int, data: list[int]) -> str:
+    """Decode a Solidity `string` from its slot word and (for long strings) data slots."""
+    if word & 1 == 0:  # short: bytes left-aligned, length * 2 in the lowest byte
+        length = (word & 0xFF) // 2
+        if length > 31:
+            raise ProofError("invalid short-string length")
+        raw = word.to_bytes(32, "big")[:length]
+    else:  # long: slot holds length * 2 + 1, bytes live at keccak(slot) + i
+        length = (word - 1) // 2
+        if length > MAX_RECORD_LENGTH:
+            raise ProofError("record longer than the contract allows")
+        raw = b"".join(w.to_bytes(32, "big") for w in data)[:length]
+    try:
+        return raw.decode()
+    except UnicodeDecodeError as exc:
+        raise ProofError("record is not UTF-8") from exc
+
+
+class RpcRegistry:
     def __init__(self, rpc_url: str, address: str, timeout: float = 3.0) -> None:
+        self._url = rpc_url
         self._timeout = timeout
-        self._w3 = AsyncWeb3(
-            AsyncHTTPProvider(
-                rpc_url, request_kwargs={"timeout": aiohttp.ClientTimeout(total=timeout)}
-            )
-        )
-        self._contract = self._w3.eth.contract(
-            address=AsyncWeb3.to_checksum_address(address), abi=REGISTRY_ABI
-        )
+        self.address = address
+        self._address_bytes = bytes.fromhex(address.removeprefix("0x"))
+        if len(self._address_bytes) != 20:
+            raise ValueError("registry address must be 20 bytes")
+        self._ids = itertools.count(1)
+
+    async def rpc(self, method: str, params: list[Any]) -> Any:
+        """One JSON-RPC call. Transport or RPC errors raise RegistryError (an outage)."""
+        body = {"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": params}
+        try:
+            # shortcut: one HTTP session per call (no pooling); fine at local query rates.
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=self._timeout)
+            ) as session:
+                async with session.post(self._url, json=body) as resp:
+                    reply = await resp.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+            raise RegistryError(f"{method}: {exc!r}") from exc
+        if not isinstance(reply, dict) or "error" in reply or "result" not in reply:
+            raise RegistryError(f"{method}: bad reply {reply!r:.200}")
+        return reply["result"]
 
     async def lookup(self, name: str) -> Lookup:
+        block = await self.rpc("eth_getBlockByNumber", ["latest", False])
         try:
-            return await asyncio.wait_for(self._lookup(name), timeout=self._timeout * 2)
-        except Exception as exc:  # any RPC/ABI/timeout failure maps to SERVFAIL upstream
-            raise RegistryError(str(exc)) from exc
+            number = block["number"]
+            chain_now = int(block["timestamp"], 16)
+            state_root = bytes.fromhex(block["stateRoot"][2:])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProofError("block header is malformed") from exc
 
-    async def _lookup(self, name: str) -> Lookup:
-        # Pin both reads to one block so `active` and `chain_now` are consistent.
-        block = await self._w3.eth.get_block("latest")
-        active, record, expires_at = await self._contract.functions.resolve(name).call(
-            block_identifier=block["number"]
+        base, record_slot, data = domain_slots(name)
+        slots = [base, record_slot, data, data + 1]
+        response = await self.rpc(
+            "eth_getProof", [self.address, ["0x" + s.to_bytes(32, "big").hex() for s in slots], number]
         )
-        return Lookup(bool(active), str(record), int(expires_at), int(block["timestamp"]))
+        values = verify_storage(state_root, self._address_bytes, slots, response)
+
+        packed = values[base]
+        owner = packed & _ADDR_MASK
+        expires_at = (packed >> 160) & _U64_MASK
+        active = owner != 0 and chain_now <= expires_at
+        record = decode_string(values[record_slot], [values[data], values[data + 1]]) if active else ""
+        return Lookup(active, record, expires_at, chain_now, int(number, 16))

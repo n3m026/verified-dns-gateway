@@ -6,6 +6,7 @@ import asyncio
 import logging
 
 from .core import MalformedQuery, Resolver
+from .rrl import ResponseRateLimiter, Verdict
 
 log = logging.getLogger("bdns_resolver.udp")
 
@@ -15,17 +16,33 @@ MAX_IN_FLIGHT = 256
 
 
 class UdpServer(asyncio.DatagramProtocol):
-    def __init__(self, resolver: Resolver, max_in_flight: int = MAX_IN_FLIGHT) -> None:
+    def __init__(
+        self,
+        resolver: Resolver,
+        max_in_flight: int = MAX_IN_FLIGHT,
+        rrl: ResponseRateLimiter | None = None,
+    ) -> None:
         self.resolver = resolver
         self.max_in_flight = max_in_flight
+        self.rrl = rrl
         self.transport: asyncio.DatagramTransport | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self.dropped = 0
+        self.rate_limited = 0
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        # Rate-limit before resolving: dropped or slipped queries cost no chain reads.
+        if self.rrl is not None:
+            verdict = self.rrl.check(addr[0])
+            if verdict is not Verdict.ALLOW:
+                self.rate_limited += 1
+                tc = Resolver.truncated_for(data) if verdict is Verdict.SLIP else None
+                if tc is not None and self.transport is not None:
+                    self.transport.sendto(tc, addr)
+                return
         if len(self._tasks) >= self.max_in_flight:
             self.dropped += 1
             return
@@ -47,10 +64,10 @@ class UdpServer(asyncio.DatagramProtocol):
 
 
 async def start_udp(
-    resolver: Resolver, host: str, port: int
+    resolver: Resolver, host: str, port: int, rrl: ResponseRateLimiter | None = None
 ) -> tuple[asyncio.DatagramTransport, UdpServer]:
     loop = asyncio.get_running_loop()
     transport, protocol = await loop.create_datagram_endpoint(
-        lambda: UdpServer(resolver), local_addr=(host, port)
+        lambda: UdpServer(resolver, rrl=rrl), local_addr=(host, port)
     )
     return transport, protocol  # type: ignore[return-value]

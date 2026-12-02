@@ -11,12 +11,15 @@ license = "MIT"
 # Application, not a library: dependencies are pinned for reproducible builds.
 dependencies = [
   "dnspython==2.9.2",
-  "web3==8.0.0",
   "aiohttp==3.14.5",
+  # Merkle-Patricia proof verification (eth_getProof): RLP decoding + keccak256
+  "rlp==5.0.0",
+  "eth-hash[pycryptodome]==0.8.0",
 ]
 
 [project.optional-dependencies]
 dev = [
+  "web3==8.0.0",  # tests only: deploys the contract and sends transactions to Anvil
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",

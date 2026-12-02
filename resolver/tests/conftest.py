@@ -33,6 +33,7 @@ class FakeRegistry:
     records: dict[str, tuple[str, int]] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     fail: bool = False
+    error: Exception = field(default_factory=lambda: RegistryError("rpc down"))
 
     def set(self, name: str, record: str, lease: int) -> None:
         self.records[name] = (record, self.chain_now + lease)
@@ -40,7 +41,7 @@ class FakeRegistry:
     async def lookup(self, name: str) -> Lookup:
         self.calls.append(name)
         if self.fail:
-            raise RegistryError("rpc down")
+            raise self.error
         rec = self.records.get(name)
         if rec is None or self.chain_now > rec[1]:
             return Lookup(False, "", rec[1] if rec else 0, self.chain_now)
@@ -99,9 +100,11 @@ class UpstreamSpy(asyncio.DatagramProtocol):
         q = dns.message.from_wire(data)
         self.seen.append(q.question[0].name.to_text())
         r = dns.message.make_response(q)
-        r.answer.append(
-            dns.rrset.from_text(q.question[0].name, 60, "IN", "A", "203.0.113.53")
-        )
+        name = q.question[0].name
+        # "big.*" answers with 60 A records (~1 KB): over the 512-byte UDP limit.
+        big = name.to_text().startswith("big.")
+        addrs = [f"203.0.113.{i + 1}" for i in range(60)] if big else ["203.0.113.53"]
+        r.answer.append(dns.rrset.from_text_list(name, 60, "IN", "A", addrs))
         assert self.transport is not None
         self.transport.sendto(r.to_wire(), addr)
 

@@ -18,7 +18,7 @@ import dns.rdatatype
 import dns.rrset
 
 from .cache import TTLCache
-from .registry import Lookup, Registry
+from .registry import Lookup, Registry, RegistryError
 
 log = logging.getLogger("bdns_resolver")
 
@@ -98,11 +98,23 @@ class Resolver:
     def formerr_for(wire: bytes) -> bytes | None:
         """Header-only FORMERR echoing the query ID, or None if there is no usable header.
         Never larger than the input (no amplification)."""
+        return Resolver._header_only(wire, dns.rcode.FORMERR)
+
+    @staticmethod
+    def truncated_for(wire: bytes) -> bytes | None:
+        """Header-only reply with TC=1 (RRL "slip"): tells a genuine client to retry over TCP,
+        which a spoofed source cannot do. Never larger than the query."""
+        return Resolver._header_only(wire, 0, tc=True)
+
+    @staticmethod
+    def _header_only(wire: bytes, rcode: int, tc: bool = False) -> bytes | None:
         if len(wire) < 12 or len(wire) > MAX_QUERY_BYTES:
             return None
         if wire[2] & 0x80:  # QR=1: it's a response; never answer it (reflection loops)
             return None
-        flags = 0x8000 | (wire[2] & 0x01) << 8 | dns.rcode.FORMERR  # QR | RD(echo) | FORMERR
+        flags = 0x8000 | (wire[2] & 0x01) << 8 | rcode  # QR | RD(echo) | rcode
+        if tc:
+            flags |= 0x0200
         return wire[:2] + flags.to_bytes(2, "big") + b"\x00" * 8
 
     # ----------------------------------------------------------------- parsing
@@ -129,6 +141,8 @@ class Resolver:
         if len(query.question) != 1:
             return self._error(query, dns.rcode.FORMERR)
         q = query.question[0]
+        if q.rdtype == dns.rdatatype.ANY:
+            return self._error(query, dns.rcode.REFUSED)  # ANY is the classic amplifier
         if q.name.is_subdomain(self.zone):
             if q.rdclass != dns.rdataclass.IN:
                 return self._error(query, dns.rcode.REFUSED)
@@ -153,7 +167,7 @@ class Resolver:
             r.flags &= ~dns.flags.RA
 
         if qname == self.zone:  # apex: we only publish the SOA
-            if qtype in (dns.rdatatype.SOA, dns.rdatatype.ANY):
+            if qtype == dns.rdatatype.SOA:
                 r.answer.append(self._soa)
             else:
                 r.authority.append(self._soa)
@@ -163,11 +177,18 @@ class Resolver:
         name = qname.to_text(omit_final_dot=True).lower()
         try:
             lookup, ttl = await self._lookup(name)
+        except RegistryError:
+            # RPC outage only: RFC 8767 serve-stale from a still-leased, proof-verified entry.
+            stale = self.cache.get_stale(name)
+            if stale is None:
+                log.warning("registry unreachable for %s", name, exc_info=True)
+                return self._servfail(r)
+            log.warning("registry unreachable; serving stale answer for %s", name)
+            lookup, ttl = stale
         except Exception:
+            # Proof failures and anything unexpected: fail closed, never stale, never upstream.
             log.warning("registry lookup failed for %s", name, exc_info=True)
-            r.set_rcode(dns.rcode.SERVFAIL)
-            r.flags &= ~dns.flags.AA
-            return r  # never fall back to upstream for a managed name
+            return self._servfail(r)
 
         if not lookup.active:
             r.set_rcode(dns.rcode.NXDOMAIN)
@@ -182,12 +203,18 @@ class Resolver:
             return r
 
         rtype = dns.rdatatype.A if ip.version == 4 else dns.rdatatype.AAAA
-        if qtype in (rtype, dns.rdatatype.ANY):
+        if qtype == rtype:
             r.answer.append(
                 dns.rrset.from_text(qname, ttl, dns.rdataclass.IN, rtype, ip.compressed)
             )
         else:
             r.authority.append(self._soa)  # NODATA
+        return r
+
+    @staticmethod
+    def _servfail(r: dns.message.Message) -> dns.message.Message:
+        r.set_rcode(dns.rcode.SERVFAIL)
+        r.flags &= ~dns.flags.AA
         return r
 
     async def _lookup(self, name: str) -> tuple[Lookup, int]:
