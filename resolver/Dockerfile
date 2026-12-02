@@ -20,5 +20,5 @@ RUN apt-get update \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin bdns
 
 USER 10001
-EXPOSE 5300/udp 8053/tcp
+EXPOSE 5300/udp 5300/tcp 8053/tcp
 ENTRYPOINT ["python", "-m", "bdns_resolver"]

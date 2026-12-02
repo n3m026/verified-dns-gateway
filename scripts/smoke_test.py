@@ -3,7 +3,8 @@
 
 Checks, against the published 127.0.0.1 ports:
   1. the registry is deployed (eth_getCode at the address served in /config.json)
-  2. example.bdns resolves to 192.0.2.10 over DoH GET and POST, and over UDP
+  2. example.bdns resolves to 192.0.2.10 over DoH GET and POST, UDP and TCP (every answer
+     proof-verified against the block's stateRoot by the resolver); ANY is REFUSED
   3. an unregistered .bdns name is NXDOMAIN; a non-managed name is REFUSED (no upstream)
   4. the dashboard is served with a strict CSP (no 'unsafe-inline'), rejects POST, and
      serves config.json
@@ -86,12 +87,32 @@ def doh_post(name: str) -> tuple[int, list[str]]:
     return parse(body)
 
 
+def doh_any() -> tuple[int, list[str]]:
+    q = base64.urlsafe_b64encode(query("example.bdns", qtype=255)).rstrip(b"=").decode()
+    status, _, body = http(f"{DOH}?dns={q}")
+    assert status == 200, f"DoH ANY: HTTP {status}"
+    return parse(body)
+
+
 def udp(name: str) -> tuple[int, list[str]]:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(3)
         s.sendto(query(name, qid=0x5A5A), UDP)
         msg, _ = s.recvfrom(4096)
     assert msg[:2] == b"\x5a\x5a", "UDP answer has wrong query id"
+    return parse(msg)
+
+
+def tcp(name: str) -> tuple[int, list[str]]:
+    """RFC 7766: 2-byte big-endian length prefix."""
+    q = query(name, qid=0x7A7A)
+    with socket.create_connection(("127.0.0.1", UDP[1]), timeout=3) as s:
+        s.sendall(struct.pack(">H", len(q)) + q)
+        (n,) = struct.unpack(">H", s.recv(2))
+        msg = b""
+        while len(msg) < n:
+            msg += s.recv(n - len(msg))
+    assert msg[:2] == b"\x7a\x7a", "TCP answer has wrong query id"
     return parse(msg)
 
 
@@ -138,6 +159,10 @@ def main() -> int:
     check("DoH GET v6.bdns AAAA", rcode == NOERROR and addrs == ["2001:db8::10"], f"{rcode} {addrs}")
     rcode, addrs = udp("example.bdns")
     check("UDP example.bdns A", rcode == NOERROR and addrs == ["192.0.2.10"], f"{rcode} {addrs}")
+    rcode, addrs = tcp("example.bdns")
+    check("TCP (RFC 7766) example.bdns A", rcode == NOERROR and addrs == ["192.0.2.10"], f"{rcode} {addrs}")
+    rcode, _ = doh_any()
+    check("ANY query REFUSED", rcode == REFUSED, str(rcode))
     rcode, _ = doh_get("never-registered.bdns")
     check("unregistered .bdns is NXDOMAIN", rcode == NXDOMAIN, str(rcode))
     rcode, _ = udp("example.com")
