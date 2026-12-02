@@ -57,7 +57,7 @@ Every number below comes from a real run: local Foundry 1.10.1, and the GitHub A
 | Resolver | **101 pytest pass, 96% branch coverage**, Bandit 0 issues, incl. Anvil end-to-end, forged-proof and invalidation tests |
 | Dashboard | 43 vitest tests (incl. ABI-drift check against the forge artifact), ESLint, typecheck, `npm audit` 0 vulnerabilities |
 | Containers | Trivy image + filesystem scans fail CI on fixable HIGH/CRITICAL; findings fixed (resolver: libzstd1, setuptools; dashboard: 64 Alpine packages) |
-| Compose smoke | **14 checks** (12/12 verified in CI before this milestone); resolver, dashboard and anvil verified read-only, `cap_drop: ALL`, `no-new-privileges`, non-root |
+| Compose smoke | **14/14 checks** in CI (incl. RFC 7766 TCP and ANY refusal); resolver, dashboard and anvil verified read-only, `cap_drop: ALL`, `no-new-privileges`, non-root |
 
 ### Gas (forge gas report, `SecureDNSRegistry`)
 
