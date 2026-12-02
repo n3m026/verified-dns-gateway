@@ -18,8 +18,9 @@ contract Handler is Test {
     SecureDNSRegistry public immutable reg;
     address public immutable admin;
 
-    uint256 internal constant N_ACTORS = 3;
-    uint256 internal constant N_NAMES = 8;
+    uint256 internal constant N_ACTORS = 6;
+    uint256 internal constant N_NAMES = 16;
+    uint256 internal constant GRACE = 7 days; // SecureDNSRegistry.GRACE_PERIOD
 
     address[N_ACTORS] public actors;
     uint256[N_ACTORS] internal pks;
@@ -75,9 +76,12 @@ contract Handler is Test {
         if (bytes(violation).length == 0) violation = why;
     }
 
-    function _activeOwner(bytes32 h) internal view returns (address) {
+    /// Who may act on the name: its owner until expiresAt + GRACE (the name stops resolving at
+    /// expiresAt, but only the owner can renew/transfer/release during the grace period).
+    function _controller(bytes32 h) internal view returns (address) {
         Ghost storage g = ghost[h];
-        return (g.owner != address(0) && _now() <= g.expiresAt) ? g.owner : address(0);
+        return
+            (g.owner != address(0) && _now() <= uint256(g.expiresAt) + GRACE) ? g.owner : address(0);
     }
 
     /// asOwner=true: act as the ghost's current owner (if any) to reach success paths;
@@ -171,7 +175,9 @@ contract Handler is Test {
         try reg.register{value: dep}(names[n], rec, lease, salt) {
             if (mustFail) _flag("front-runner registered with another actor's commitment");
             if (ghostPaused) _flag("register succeeded while paused");
-            if (_activeOwner(h) != address(0)) _flag("registered over an ACTIVE domain");
+            if (_controller(h) != address(0)) {
+                _flag("registered over an owned (active/grace) domain");
+            }
             if (pre.owner != address(0)) ghostForfeited += pre.deposit; // expired reclaim
             ghost[h] = Ghost(sender, uint64(_now() + lease), dep, keccak256(bytes(rec)));
             regTimes[sender].push(_now());
@@ -188,12 +194,14 @@ contract Handler is Test {
         address actor = actors[_pick(a, asOwner, h)];
         lease = _bound(lease, reg.MIN_LEASE(), reg.MAX_LEASE());
         string memory rec = records[r % records.length];
-        address authorised = _activeOwner(h);
+        address authorised = _controller(h);
 
         vm.prank(actor);
         try reg.update(names[n], rec, lease) {
             if (ghostPaused) _flag("update succeeded while paused");
-            if (actor != authorised) _flag("non-owner (or expired owner) updated a domain");
+            if (actor != authorised) {
+                _flag("non-owner (or owner lapsed past grace) updated a domain");
+            }
             ghost[h].expiresAt = uint64(_now() + lease);
             ghost[h].recordHash = keccak256(bytes(rec));
             _ok("update");
@@ -205,12 +213,14 @@ contract Handler is Test {
         n %= N_NAMES;
         bytes32 h = keccak256(bytes(names[n]));
         address actor = actors[_pick(a, asOwner, h)];
-        address authorised = _activeOwner(h);
+        address authorised = _controller(h);
 
         vm.prank(actor);
         try reg.transfer(names[n], dest) {
             if (ghostPaused) _flag("transfer succeeded while paused");
-            if (actor != authorised) _flag("non-owner (or expired owner) transferred a domain");
+            if (actor != authorised) {
+                _flag("non-owner (or owner lapsed past grace) transferred a domain");
+            }
             ghost[h].owner = dest;
             _ok("transfer");
         } catch {}
@@ -231,7 +241,7 @@ contract Handler is Test {
         uint256 deadline = _now() + 1 hours;
         bytes memory sig = _sign(pks[si], n, r, lease, deadline);
         bytes32 h = keccak256(bytes(names[n]));
-        address authorised = _activeOwner(h);
+        address authorised = _controller(h);
 
         vm.prank(actors[relayer % N_ACTORS]);
         try reg.updateWithSig(names[n], records[r], lease, deadline, sig) {
@@ -280,12 +290,14 @@ contract Handler is Test {
         n %= N_NAMES;
         bytes32 h = keccak256(bytes(names[n]));
         address actor = actors[_pick(a, asOwner, h)];
-        address authorised = _activeOwner(h);
+        address authorised = _controller(h);
         uint256 balBefore = actor.balance;
 
         vm.prank(actor);
         try reg.release(names[n]) {
-            if (actor != authorised) _flag("non-owner (or expired owner) released a domain");
+            if (actor != authorised) {
+                _flag("non-owner (or owner lapsed past grace) released a domain");
+            }
             if (actor.balance != balBefore + ghost[h].deposit) _flag("refund amount wrong");
             delete ghost[h];
             _ok("release");
@@ -301,7 +313,7 @@ contract Handler is Test {
         batch[0] = names[n];
         reg.sweepExpired(batch); // permissionless; never expected to revert for batch of 1
         Ghost storage g = ghost[h];
-        if (g.owner != address(0) && _now() > g.expiresAt) {
+        if (g.owner != address(0) && _now() > uint256(g.expiresAt) + GRACE) {
             ghostForfeited += g.deposit;
             delete ghost[h];
             _ok("sweep");
