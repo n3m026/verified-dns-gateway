@@ -26,6 +26,9 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
 
     uint256 public constant MIN_LEASE = 1 hours;
     uint256 public constant MAX_LEASE = 365 days;
+    /// @notice After expiry the name stops resolving, but only its owner can renew, transfer
+    ///         or release it for this long; after that anyone may reclaim or sweep it.
+    uint256 public constant GRACE_PERIOD = 7 days;
 
     uint256 public constant RATE_WINDOW = 1 hours;
     uint256 public constant MAX_REGS_PER_WINDOW = 5;
@@ -168,8 +171,8 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
 
         Domain storage d = _domains[nameHash];
         if (d.owner != address(0)) {
-            if (_isActive(d)) revert NameTaken();
-            _forfeit(nameHash, d); // expired: previous deposit is forfeited, name is reclaimable
+            if (_isOwned(d)) revert NameTaken(); // active or still in the owner's grace period
+            _forfeit(nameHash, d); // lapsed past grace: previous deposit is forfeited
         }
 
         _consumeRateSlot(msg.sender);
@@ -227,21 +230,22 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         _update(nameHash, signer, record, leaseSeconds);
     }
 
-    /// @notice Transfer an active domain. The deposit (and its refund right) moves with it.
+    /// @notice Transfer a domain (active or in grace). The deposit (and its refund right) moves with it.
     function transfer(string calldata name, address to) external whenNotPaused {
         bytes32 nameHash = keccak256(bytes(name));
         Domain storage d = _domains[nameHash];
-        _requireActiveOwner(d, msg.sender);
+        _requireOwner(d, msg.sender);
         if (to == address(0) || to == address(this)) revert ZeroAddress();
         d.owner = to;
         emit DomainTransferred(nameHash, msg.sender, to);
     }
 
-    /// @notice Release an active domain and refund its deposit. Not pausable: exit is always open.
+    /// @notice Release a domain (active or in grace) and refund its deposit. Not pausable: exit
+    ///         is always open.
     function release(string calldata name) external nonReentrant {
         bytes32 nameHash = keccak256(bytes(name));
         Domain storage d = _domains[nameHash];
-        _requireActiveOwner(d, msg.sender);
+        _requireOwner(d, msg.sender);
 
         // Effects
         uint256 refund = d.deposit;
@@ -259,7 +263,8 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
     /*                         Permissionless upkeep                      */
     /* ------------------------------------------------------------------ */
 
-    /// @notice Move expired domains' deposits to the forfeited pool and free their storage.
+    /// @notice Move deposits of domains lapsed past the grace period to the forfeited pool and
+    ///         free their storage.
     function sweepExpired(string[] calldata names) external {
         if (names.length > MAX_SWEEP_BATCH) revert BatchTooLarge();
         uint256 swept = 0;
@@ -267,7 +272,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
             bytes32 nameHash = keccak256(bytes(names[i]));
             Domain storage d = _domains[nameHash];
             // slither-disable-next-line timestamp
-            if (d.owner != address(0) && !_isActive(d)) {
+            if (d.owner != address(0) && !_isOwned(d)) {
                 uint256 dep = d.deposit;
                 swept += dep;
                 emit DomainExpired(nameHash, d.owner, dep);
@@ -352,7 +357,7 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         _validateRecord(record);
         _validateLease(leaseSeconds);
         Domain storage d = _domains[nameHash];
-        _requireActiveOwner(d, caller);
+        _requireOwner(d, caller);
         uint64 expiresAt = SafeCast.toUint64(block.timestamp + leaseSeconds);
         d.record = record;
         d.expiresAt = expiresAt;
@@ -371,9 +376,16 @@ contract SecureDNSRegistry is Ownable2Step, Pausable, ReentrancyGuard, EIP712, N
         return block.timestamp <= d.expiresAt;
     }
 
-    function _requireActiveOwner(Domain storage d, address who) internal view {
+    /// @dev Owner controls the name until expiresAt + GRACE_PERIOD. uint256 addition of two
+    ///      bounded values (uint64 + 7 days) cannot overflow.
+    function _isOwned(Domain storage d) internal view returns (bool) {
         // slither-disable-next-line timestamp
-        if (d.owner == address(0) || d.owner != who || !_isActive(d)) revert NotActiveOwner();
+        return block.timestamp <= uint256(d.expiresAt) + GRACE_PERIOD;
+    }
+
+    function _requireOwner(Domain storage d, address who) internal view {
+        // slither-disable-next-line timestamp
+        if (d.owner == address(0) || d.owner != who || !_isOwned(d)) revert NotActiveOwner();
     }
 
     /// @dev Exact sliding window: the slot about to be overwritten holds the oldest of the

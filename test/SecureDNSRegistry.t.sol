@@ -174,13 +174,14 @@ contract SecureDNSRegistryTest is RegistryFixture {
 
     /* ------------- v1.0 known defects, flipped into security tests ---------- */
 
-    /// v1.0: expired names stayed locked until someone swept them.
+    /// v1.0: expired names stayed locked until someone swept them. Now reclaimable once the
+    /// grace period has passed.
     function test_Fixed_ExpiredNameIsReclaimable_DepositForfeited() public {
         _register(alice, NAME);
-        uint64 exp = reg.getDomain(_h(NAME)).expiresAt;
-        vm.warp(uint256(exp) - 1 hours); // commit inside the 24h reveal window
+        uint256 lapse = uint256(reg.getDomain(_h(NAME)).expiresAt) + GRACE;
+        vm.warp(lapse - 1 hours); // commit inside the 24h reveal window
         _commit(reg, mallory, NAME);
-        vm.warp(uint256(exp) + 1);
+        vm.warp(lapse + 1);
 
         vm.expectEmit(address(reg));
         emit SecureDNSRegistry.DomainExpired(_h(NAME), alice, DEPOSIT);
@@ -196,10 +197,10 @@ contract SecureDNSRegistryTest is RegistryFixture {
     function test_Fixed_ForfeitedWithdrawableByAdminOnly_ActiveDepositsUntouchable() public {
         _register(alice, NAME);
         _register(bob, "bob.dns");
-        vm.warp(vm.getBlockTimestamp() + LEASE + 1);
+        vm.warp(vm.getBlockTimestamp() + LEASE + GRACE + 1);
         string[] memory batch = new string[](1);
         batch[0] = NAME;
-        reg.sweepExpired(batch); // forfeits alice; bob's lease also elapsed but is not swept
+        reg.sweepExpired(batch); // forfeits alice; bob's grace also elapsed but is not swept
         assertEq(reg.forfeitedWei(), DEPOSIT);
         assertEq(reg.totalActiveDeposits(), DEPOSIT);
 
@@ -276,7 +277,7 @@ contract SecureDNSRegistryTest is RegistryFixture {
 
     function test_WithdrawForfeitedRecipientChecks() public {
         _register(alice, NAME);
-        vm.warp(vm.getBlockTimestamp() + LEASE + 1);
+        vm.warp(vm.getBlockTimestamp() + LEASE + GRACE + 1);
         string[] memory batch = new string[](1);
         batch[0] = NAME;
         reg.sweepExpired(batch);
@@ -289,5 +290,23 @@ contract SecureDNSRegistryTest is RegistryFixture {
         reg.withdrawForfeited(payable(address(reg)), DEPOSIT);
         vm.stopPrank();
         assertEq(reg.forfeitedWei(), DEPOSIT, "failed withdrawal rolled back");
+    }
+
+    /// The resolver's eth_getProof verifier and the Halmos symbolic-state helper both hard-code
+    /// these storage slots. Any layout change (new inherited state, reordered variables) fails
+    /// here first.
+    function test_StorageLayoutPinned() public {
+        _register(alice, NAME);
+        bytes32 base = keccak256(abi.encode(_h(NAME), uint256(5))); // _domains
+        SecureDNSRegistry.Domain memory d = reg.getDomain(_h(NAME));
+        uint256 packed = uint256(vm.load(address(reg), base));
+        assertEq(address(uint160(packed)), d.owner, "owner @ base, offset 0");
+        assertEq(uint64(packed >> 160), d.expiresAt, "expiresAt @ base, offset 20");
+        assertEq(uint256(vm.load(address(reg), bytes32(uint256(base) + 1))), d.deposit, "deposit");
+        // short string (< 32 bytes): data left-aligned, length * 2 in the lowest byte
+        bytes32 rec = vm.load(address(reg), bytes32(uint256(base) + 2));
+        assertEq(uint8(uint256(rec)), bytes(REC).length * 2, "record length");
+        assertEq(uint256(vm.load(address(reg), bytes32(uint256(10)))), reg.totalActiveDeposits());
+        assertEq(uint256(vm.load(address(reg), bytes32(uint256(11)))), reg.forfeitedWei());
     }
 }

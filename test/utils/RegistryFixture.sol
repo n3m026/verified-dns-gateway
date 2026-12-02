@@ -16,6 +16,7 @@ abstract contract RegistryFixture is Test {
 
     uint256 internal constant DEPOSIT = 0.01 ether;
     uint256 internal constant LEASE = 30 days;
+    uint256 internal constant GRACE = 7 days; // SecureDNSRegistry.GRACE_PERIOD
     string internal constant NAME = "example.dns";
     string internal constant REC = "192.0.2.10";
     string internal constant EVIL = "198.51.100.66";
