@@ -16,12 +16,12 @@
 
 | Layer | Result |
 |---|---|
-| Unit + exploit tests | 47 tests pass (`test/SecureDNSRegistry.t.sol`, `test/Exploits.t.sol`) |
-| Fuzz | 2 fuzz tests, 5,000 runs each in the CI profile |
-| Stateful invariants | 5 invariants, CI profile 1,000 runs × 128 calls = 128,000 handler calls, 0 violations |
-| Symbolic (Halmos) | 9 `check_*` properties pass over symbolic callers, times, salts, amounts |
-| Coverage | 100% lines (140/140), statements (188/188), branches (25/25), functions (27/27) |
-| Slither | 0 unsuppressed findings at `--fail-low`. 11 suppressed findings, all triaged below |
+| Unit + exploit tests | 51 tests pass (`test/SecureDNSRegistry.t.sol`, `test/Exploits.t.sol`) |
+| Fuzz | 3 fuzz tests, 5,000 runs each in the CI profile (incl. expiry arithmetic over the top of the `uint64` range) |
+| Stateful invariants | 5 invariants, 6 actors × 16 names, CI profile 1,000 runs × 128 calls = 128,000 handler calls, 0 violations |
+| Symbolic (Halmos) | 10 `check_*` properties pass over symbolic callers, times, salts, amounts; 8 also over **symbolic storage** (domain owner/expiry/deposit, `totalActiveDeposits`, `forfeitedWei`, forced ETH) |
+| Coverage | 100% lines (142/142), statements (191/191), branches (25/25), functions (28/28) |
+| Slither | 0 unsuppressed findings at `--fail-low`. 12 suppressed findings, all triaged below |
 | forge lint | 0 warnings at `--deny warnings` |
 
 ### Do the tests catch real bugs? (mutation check)
@@ -30,17 +30,18 @@ Each mutant below was injected by hand, run, and reverted. Every mutant was caug
 
 | Mutant | Caught by |
 |---|---|
-| Drop the `NameTaken` guard (register over an active domain) | invariant `A_noUnauthorisedStateChange`; Halmos `check_noReRegistrationWhileActive` |
-| `release` forgets `totalActiveDeposits -= refund` | invariants `B_solvency` (exact form), `C_depositBookkeeping` |
+| Drop the `NameTaken` guard (register over an active domain) | invariant `A_noUnauthorisedStateChange`; Halmos `check_noReRegistrationWhileOwned` |
+| `register` ignores the grace period (`_isActive` instead of `_isOwned`) | Halmos `check_noReRegistrationWhileOwned` (symbolic owner and expiry) |
+| `release` forgets `totalActiveDeposits -= refund` | invariants `B_solvency` (exact form), `C_depositBookkeeping`; Halmos `check_releaseIffOwnerWithinGrace` (symbolic accounting) |
 | `updateWithSig` does not consume the nonce (replay) | invariants `A_noUnauthorisedStateChange`, `A_stateMatchesModel` |
-| `_requireActiveOwner` drops the `owner == caller` check | Halmos `check_nonOwnerCannotUpdateActive`, `check_nonOwnerCannotTransferActive`, `check_releaseIffActiveOwner` |
+| `_requireOwner` drops the `owner == caller` check | Halmos `check_nonOwnerCannotUpdate`, `check_nonOwnerCannotTransfer`, `check_releaseIffOwnerWithinGrace` (all over symbolic storage) |
 | Commitment no longer binds `msg.sender` | Halmos `check_commitmentBindsSender` (counterexample: `frontRunner = 0xa11ce`) |
 
 ## Properties
 
 ### Stateful invariants (`test/invariant/`)
 
-A multi-actor handler (3 actors with keys, 8 names) drives every entry point, both honestly
+A multi-actor handler (6 actors with keys, 16 names) drives every entry point, both honestly
 and adversarially:
 
 - commit and reveal, including a front-runner reusing a victim's salt
@@ -67,13 +68,23 @@ although the pre-state did not authorise it records a violation.
 
 | Check | Property (holds for all symbolic inputs in the stated bounds) |
 |---|---|
-| `check_nonOwnerCannotUpdateActive` | Any caller other than the owner cannot update, at any time in the lease |
-| `check_nonOwnerCannotTransferActive` | Same for transfer, to any destination |
-| `check_releaseIffActiveOwner` | `release` succeeds **iff** caller is the owner and the lease is active; refund is exact; contract stays solvent |
-| `check_noReRegistrationWhileActive` | No caller (including the owner) can re-register an active name, for any salt and any valid reveal time |
-| `check_expiredNameReclaimForfeitsDeposit` | Reclaiming an expired name moves exactly the old deposit to `forfeitedWei` |
+`_symbolicState` overwrites the domain's storage (`_domains` slot 5: owner, `expiresAt`,
+deposit) and the accounting slots (10: `totalActiveDeposits`, 11: `forfeitedWei`) with
+symbolic values, plus a symbolic forced-ETH balance, constrained only by the accounting
+invariants (`deposit <= totalActiveDeposits`, `balance == active + forfeited + forced`).
+Checks marked **(S)** therefore hold for every such state, not just the one `setUp()` built.
+The slot numbers are pinned by the forge test `test_StorageLayoutPinned`.
+
+| Check | Property (holds for all symbolic inputs in the stated bounds) |
+|---|---|
+| `check_nonOwnerCannotUpdate` (S) | Any caller other than the (symbolic) owner cannot update, at any time |
+| `check_nonOwnerCannotTransfer` (S) | Same for transfer, to any destination |
+| `check_releaseIffOwnerWithinGrace` (S) | `release` succeeds **iff** caller is the owner and `t <= expiresAt + GRACE_PERIOD`; refund equals the stored deposit; active pool shrinks by exactly that; contract stays solvent |
+| `check_ownerCanRenewWithinGrace` (S) | Liveness: the owner can renew at any time up to `expiresAt + GRACE_PERIOD`, after which the name resolves |
+| `check_noReRegistrationWhileOwned` (S) | No caller (including the owner) can re-register an active or in-grace name, for any salt and reveal time; the revert is exactly `NameTaken` |
+| `check_lapsedNameReclaimForfeitsExactDeposit` (S) | Past grace, a reveal reclaims the name, moves exactly the old deposit to `forfeitedWei`, and keeps `balance == active + forfeited + forced` |
 | `check_commitmentBindsSender` | No other address can use a commitment, whatever salt they observed |
-| `check_withdrawBoundedByForfeited` | `withdrawForfeited(amount)` succeeds iff `amount <= forfeitedWei`; active deposits stay backed |
+| `check_withdrawBoundedByForfeited` (S) | `withdrawForfeited(amount)` succeeds iff `amount <= forfeitedWei`; the active pool and forced ETH are untouched |
 | `check_unsolicitedEthRejected` | Plain ETH of any amount from any sender reverts |
 | `check_onlyAdminPauses_releaseAlwaysOpen` | Only the admin can pause; `release` still works while paused |
 
@@ -99,9 +110,9 @@ is disabled globally in Slither, so any new finding fails CI.
 
 ### Timestamp
 
-Slither `timestamp` (Low) ×8: `commit`, `register`, `updateWithSig`, `sweepExpired`,
-`resolve`, `_isActive`, `_requireActiveOwner`, `_consumeRateSlot`. It is the same issue as
-forge lint `block-timestamp` ×6.
+Slither `timestamp` (Low) ×9: `commit`, `register`, `updateWithSig`, `sweepExpired`,
+`resolve`, `_isActive`, `_isOwned`, `_requireOwner`, `_consumeRateSlot`. It is the same issue
+as forge lint `block-timestamp`.
 
 **Accepted.** The protocol's time-based rules cannot be implemented without the timestamp:
 leases, the reveal window, signature deadlines and the rate window. Validators can only skew
@@ -134,7 +145,8 @@ enforces the same rule per call site in CI.
   or seize names. `renounceOwnership` is disabled so `forfeitedWei` can never be stranded.
 - **Name rules are simplified LDH.** There is no IDNA/punycode handling and the 63-byte label
   limit is not enforced. Records are length-checked only; the M4 resolver validates IP format.
-- **No grace period.** A name can be reclaimed one second after expiry.
+- **Grace period is fixed** at 7 days (`GRACE_PERIOD`); during it the name does not resolve
+  but cannot be taken by anyone else.
 - **Contract owners that reject ETH** cannot `release`. Their deposit is forfeited at expiry.
 - **Sybil resistance is economic.** The per-address rate limit can be bypassed with many
   addresses; a flood costs `N × registrationDeposit`.
@@ -144,10 +156,13 @@ enforces the same rule per call site in CI.
 
 ## Limits of this verification
 
-- Halmos checks are **bounded**: they start from a concrete `setUp` (one or two registered
-  names, concrete name strings) and explore symbolic callers, times, salts and amounts from
-  there. They are not a proof over all reachable states.
-- Invariant fuzzing explores random sequences over 3 actors and 8 names. It finds bugs
+- Halmos checks are **bounded**. The (S) checks make one name's domain and the accounting
+  slots symbolic, so they cover every state that satisfies the stated invariant
+  preconditions for that name. They do not cover arbitrary states of other names, the
+  record string (concrete), the rate-limit or commitment maps, or multi-transaction
+  sequences (that is the invariant fuzzer's job). The preconditions are assumptions, not
+  something Halmos proves reachable.
+- Invariant fuzzing explores random sequences over 6 actors and 16 names. It finds bugs
   reachable in that space and gives no guarantee outside it.
 - No formal specification of the full contract exists, and no third-party audit has been
   done.

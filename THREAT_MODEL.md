@@ -26,7 +26,7 @@ flowchart LR
   U -- signed txs --> R
   A -- txs --> R
   C -- queries --> RS
-  RS -- eth_call --> R
+  RS -- eth_getProof + header, verified locally --> R
   RS -. non-managed names only .-> UP
   B -- static files + config.json --> D
   B -- eth_call / eth_getLogs --> R
@@ -36,7 +36,7 @@ flowchart LR
 | Boundary | What crosses it | Trust |
 |---|---|---|
 | Wallet → contract | Transactions | Any sender is untrusted; the contract enforces all rules |
-| Resolver → chain | `eth_call` at a pinned block | Chain data is authoritative for `.bdns`; record text is untrusted input |
+| Resolver → chain | `eth_getBlockByNumber` + `eth_getProof` at a pinned block | Storage is accepted only if its Merkle-Patricia proofs verify against the header's `stateRoot`; the header itself is still trusted from the RPC; record text is untrusted input |
 | Client → resolver | DNS wire bytes over UDP or HTTP | Untrusted, possibly hostile |
 | Browser → dashboard | Static files, `config.json` | `config.json` validated as untrusted; on-chain strings rendered as text |
 | Admin key | `pause`, deposit, `withdrawForfeited` | Trusted but bounded (cannot touch active deposits or names) |
@@ -50,7 +50,7 @@ flowchart LR
 | Spoofing | Malleable (high-s) or forged signatures | OpenZeppelin `ECDSA.recover` rejects high-s; signer must equal the active owner | `test_Exploit_MalleableHighSSignatureRejected`, `test_Exploit_ForgedSignatureRejected` |
 | Spoofing | Look-alike names (`EXAMPLE.dns` vs `example.dns`) | Only canonical lowercase LDH names accepted | `test_Fixed_NonCanonicalNamesRejected` |
 | **T**ampering | Non-owner updates, transfers or releases an active name | `_requireActiveOwner` on every owner operation | Fuzzed `testFuzz_Exploit_NonOwnerCannotHijackActiveDomain`; Halmos `check_nonOwnerCannot*`, `check_releaseIffActiveOwner`; invariants A1/A2 |
-| Tampering | Re-registering a name before its lease ends | `NameTaken` unless `block.timestamp > expiresAt` | `test_Exploit_ReRegisterAtExactExpiryBoundary`; Halmos `check_noReRegistrationWhileActive` |
+| Tampering | Re-registering a name before its lease (plus 7-day grace) ends | `NameTaken` unless `block.timestamp > expiresAt + GRACE_PERIOD`; owner can renew during grace | `test_Exploit_ReRegisterAtExactGraceBoundary`, `test_OwnerCanRenewDuringGrace`; Halmos `check_noReRegistrationWhileOwned`, `check_ownerCanRenewWithinGrace` (symbolic owner/expiry) |
 | Tampering | Reentrancy during refunds or withdrawals | Checks-Effects-Interactions + `nonReentrant` on `register`, `release`, `withdrawForfeited` | `test_Exploit_ReentrantReleaseBlocked`, `…ReentrantWithdrawForfeitedBlocked` |
 | **R**epudiation | Owner denies a change | Every state change emits an event with an indexed `nameHash` (plaintext name at registration) | Events asserted in unit tests; dashboard event log |
 | **I**nformation disclosure | Name revealed by the commitment | The commitment is a hash; the name appears only at reveal | By construction |
@@ -70,15 +70,18 @@ no grace period after expiry.
 |---|---|---|---|
 | Spoofing | Managed `.bdns` names answered by an upstream (split-horizon leak) | Names under `--zone` are answered only from the contract; registry errors give `SERVFAIL`, never a fallback | `test_no_upstream_leak_for_managed_names` (hit, miss, odd case, deep label, apex); mutation R1 caught |
 | Spoofing | Look-alike TLD (`.bdnsx`) treated as managed | `dns.name.is_subdomain` label-wise check | `test_lookalike_tld_is_not_managed` |
+| Spoofing / Tampering | Lying RPC node returns a forged record (eth_call result, storage value, proof node, `storageHash`, account proof, `stateRoot`) | Only EIP-1186 proofs verified locally against the pinned header are trusted; RPC-claimed values must equal proven ones; any failure is `SERVFAIL`, never stale | `test_forged_rpc_responses_always_servfail` (5 forgeries), reference-trie tests in `test_proof.py`; mutations P1, P2, P5 caught. **Residual:** an RPC that fabricates a whole consistent header + state is not detected (no header anchoring) |
 | Tampering | Stale cache serving a name after its lease ends | Positive TTL = `min(max_cache_ttl, expiresAt − block.timestamp)`; evicted on first read at deadline | `test_cached_answer_never_outlives_lease`, Anvil `test_resolves_live_registration_and_expiry_boundary`; mutation R2 caught |
-| Tampering | Stale answer after an early update or release | Bounded by `--max-cache-ttl` (30 s default) | **Accepted residual risk**: no event-driven invalidation |
-| Tampering | Inconsistent read (record from one block, time from another) | `resolve()` and `block.timestamp` read at the same pinned block | `registry.py`; Anvil TTL test |
+| Tampering | Stale answer after an early update or release | `eth_getLogs` poller (1 s) evicts names on `DomainRegistered/Updated/Transferred/Released/Expired`; reads older than the last scanned block are not cached | `test_onchain_update_invalidates_cache_within_2s` (Anvil, 300 s TTL), `test_poller_evicts_names_from_event_topics`; mutation P4 caught. **Residual:** if the poller is down, TTL (≤ 30 s) applies |
+| Tampering | Inconsistent read (record from one block, time from another) | Header (`stateRoot`, timestamp) and `eth_getProof` pinned to the same block number | `registry.py`; Anvil TTL test |
 | Repudiation | No query log | Only warnings are logged; queries are not stored | **Accepted** (privacy over auditability) |
 | Info disclosure | Query contents leaked upstream | Upstream disabled by default (`REFUSED`); managed names never forwarded | `test_non_managed_name_refused_when_upstream_disabled` |
-| DoS | Open-resolver amplification | Binds `127.0.0.1` by default; loud warning if bound publicly with forwarding; FORMERR never larger than the query; responses are never answered | `test_defaults_bind_loopback_and_disable_upstream`, `test_public_bind_warns_open_resolver`, `test_formerr_echoes_id_and_never_amplifies`, `test_responses_are_never_answered` |
+| DoS | Open-resolver / reflection amplification | Binds `127.0.0.1` by default; loud warning if bound publicly with forwarding; `ANY` refused; UDP RRL (token bucket per /24 or /56, slip = header-only TC) ; FORMERR and slip replies never larger than the query; responses are never answered | `test_any_is_refused_for_managed_and_forwarded_names`, `test_rrl_over_real_udp`, `test_rrl_token_bucket_slips_then_drops_and_refills`, `test_formerr_echoes_id_and_never_amplifies`; mutation P3 caught |
 | DoS | Malformed or oversized wire packets | 1232-byte query cap; parse errors map to drop / FORMERR / HTTP 400 | 2,000-packet random and bit-flip test; `test_malformed_packets_raise`; DoH 400/413/414/415 tests |
 | DoS | UDP flood exhausting memory | At most 256 in-flight datagrams, excess dropped | `test_overload_drops_instead_of_queueing` |
-| DoS | Oversized UDP answers | 512 B, or the client's EDNS size up to 1232 B, then `TC` | `test_udp_answer_truncates_with_tc_when_too_big` |
+| DoS | Oversized UDP answers | 512 B, or the client's EDNS size up to 1232 B, then `TC`; clients retry over RFC 7766 TCP on the same port | `test_truncated_udp_answer_falls_back_to_tcp`, `test_tcp_pipelined_framing_and_oversized_frame` |
+| Availability | RPC outage | RFC 8767 serve-stale for proof-verified positive answers still inside their lease (TTL ≤ 30 s, ≤ 1 day); otherwise `SERVFAIL` | `test_serve_stale_only_on_rpc_outage`, `test_stale_never_outlives_lease`, `test_proof_failure_is_never_served_stale` |
+| DoS | TCP connection exhaustion / slow clients | 128 concurrent connections, 10 s idle timeout, 1232-byte frame cap (connection closed on violation) | `test_tcp_connection_cap`, `test_tcp_pipelined_framing_and_oversized_frame` |
 | EoP | Container escape / privilege | Non-root uid 10001, read-only rootfs, `cap_drop: ALL`, `no-new-privileges` | CI `stack-smoke` asserts `ReadonlyRootfs=true` |
 
 ## 3. Dashboard: `dashboard/`
