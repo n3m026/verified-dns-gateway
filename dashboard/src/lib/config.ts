@@ -4,6 +4,7 @@ export interface DashboardConfig {
   rpcUrl: string;
   chainId: number;
   registry: Address;
+  registrar: Address;
   /** Resolver-side setting (the contract has no notion of a TLD); shown for context. */
   zone: string;
   deployBlock: bigint;
@@ -36,6 +37,11 @@ export function parseConfig(raw: unknown): DashboardConfig {
     throw new Error("registry must be a 0x address");
   }
 
+  const registrar = c.registrar;
+  if (typeof registrar !== "string" || !isAddress(registrar)) {
+    throw new Error("registrar must be a 0x address");
+  }
+
   const zone = c.zone ?? "bdns";
   if (typeof zone !== "string" || !/^[a-z0-9-]+$/.test(zone)) throw new Error("zone must be a label");
 
@@ -44,7 +50,7 @@ export function parseConfig(raw: unknown): DashboardConfig {
     throw new Error("deployBlock must be a non-negative integer");
   }
 
-  return { rpcUrl, chainId, registry, zone, deployBlock: BigInt(deployBlock) };
+  return { rpcUrl, chainId, registry, registrar, zone, deployBlock: BigInt(deployBlock) };
 }
 
 export async function loadConfig(fetchImpl: typeof fetch = fetch): Promise<DashboardConfig> {

@@ -5,6 +5,7 @@ const good = {
   rpcUrl: "http://127.0.0.1:8545",
   chainId: 31337,
   registry: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  registrar: "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
   zone: "bdns",
   deployBlock: 1,
 };
@@ -19,6 +20,7 @@ describe("parseConfig", () => {
     [{ ...good, rpcUrl: "not a url" }, "valid URL"],
     [{ ...good, chainId: -1 }, "chainId"],
     [{ ...good, registry: "0x1234" }, "registry"],
+    [{ ...good, registrar: undefined }, "registrar"],
     [{ ...good, zone: "BDNS<script>" }, "zone"],
     [{ ...good, deployBlock: 1.5 }, "deployBlock"],
   ])("rejects %j", (cfg, msg) => {

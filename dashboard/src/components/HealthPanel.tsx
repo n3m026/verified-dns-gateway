@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Address, PublicClient } from "viem";
-import { registryAbi } from "../abi";
+import { registrarAbi, registryAbi } from "../abi";
 import { errorText } from "../lib/chain";
 import type { DashboardConfig } from "../lib/config";
-import { fmtEth } from "../lib/domain";
+import { fmtEth, fmtTime } from "../lib/domain";
 
 interface Health {
-  balance: bigint;
-  active: bigint;
-  forfeited: bigint;
-  deposit: bigint;
+  registryAdmin: Address;
+  registrar: Address;
+  registrarAdmin: Address;
+  revenue: bigint;
+  prices: [bigint, bigint, bigint];
+  startPremium: bigint;
   paused: boolean;
-  owner: Address;
+  pausedUntil: bigint;
 }
 
 export function HealthPanel(props: { client: PublicClient; config: DashboardConfig; block?: bigint }) {
@@ -21,60 +23,83 @@ export function HealthPanel(props: { client: PublicClient; config: DashboardConf
 
   useEffect(() => {
     let live = true;
-    const c = { address: config.registry, abi: registryAbi } as const;
+    const reg = { address: config.registry, abi: registryAbi } as const;
+    const rar = { address: config.registrar, abi: registrarAbi } as const;
     Promise.all([
-      client.getBalance({ address: config.registry }),
-      client.readContract({ ...c, functionName: "totalActiveDeposits" }),
-      client.readContract({ ...c, functionName: "forfeitedWei" }),
-      client.readContract({ ...c, functionName: "registrationDeposit" }),
-      client.readContract({ ...c, functionName: "paused" }),
-      client.readContract({ ...c, functionName: "owner" }),
+      client.readContract({ ...reg, functionName: "owner" }),
+      client.readContract({ ...reg, functionName: "registrar" }),
+      client.readContract({ ...rar, functionName: "owner" }),
+      client.getBalance({ address: config.registrar }),
+      client.readContract({ ...rar, functionName: "pricePerYear", args: [0n] }),
+      client.readContract({ ...rar, functionName: "pricePerYear", args: [1n] }),
+      client.readContract({ ...rar, functionName: "pricePerYear", args: [2n] }),
+      client.readContract({ ...rar, functionName: "startPremium" }),
+      client.readContract({ ...rar, functionName: "paused" }),
+      client.readContract({ ...rar, functionName: "pausedUntil" }),
     ])
-      .then(([balance, active, forfeited, deposit, paused, owner]) => {
+      .then(([registryAdmin, registrar, registrarAdmin, revenue, p3, p4, p5, startPremium, paused, pausedUntil]) => {
         if (!live) return;
-        setH({ balance, active, forfeited, deposit, paused, owner });
+        setH({
+          registryAdmin, registrar, registrarAdmin, revenue, prices: [p3, p4, p5], startPremium, paused,
+          pausedUntil: BigInt(pausedUntil),
+        });
         setErr(undefined);
       })
       .catch((e: unknown) => live && setErr(errorText(e)));
     return () => {
       live = false;
     };
-  }, [client, config.registry, block]);
+  }, [client, config.registry, config.registrar, block]);
 
-  const solvent = h ? h.balance >= h.active + h.forfeited : undefined;
+  const wired = h ? h.registrar.toLowerCase() === config.registrar.toLowerCase() : undefined;
   return (
-    <section className="panel" aria-labelledby="health-h">
-      <h2 id="health-h">Contract health</h2>
-      {err && <p className="error" role="alert">RPC error: {err}</p>}
-      {!h && !err && <p className="muted">loading…</p>}
-      {h && (
-        <dl className="kv">
-          <dt>registry</dt>
-          <dd className="mono">{config.registry}</dd>
-          <dt>admin</dt>
-          <dd className="mono">{h.owner}</dd>
-          <dt>state</dt>
-          <dd>{h.paused ? <span className="tag tag-warn">PAUSED</span> : <span className="tag">running</span>}</dd>
-          <dt>managed zone</dt>
-          <dd className="mono">.{config.zone} <span className="muted">(resolver config)</span></dd>
-          <dt>balance</dt>
-          <dd className="mono">{fmtEth(h.balance)}</dd>
-          <dt>totalActiveDeposits</dt>
-          <dd className="mono">{fmtEth(h.active)}</dd>
-          <dt>forfeitedWei</dt>
-          <dd className="mono">{fmtEth(h.forfeited)}</dd>
-          <dt>registration deposit</dt>
-          <dd className="mono">{fmtEth(h.deposit)}</dd>
-          <dt>solvency</dt>
-          <dd>
-            {solvent ? (
-              <span className="tag">balance ≥ active + forfeited</span>
-            ) : (
-              <span className="tag tag-bad">INSOLVENT</span>
-            )}
-          </dd>
-        </dl>
-      )}
-    </section>
+    <div className="page">
+      <section className="card" aria-labelledby="health-h">
+        <h2 id="health-h">System status</h2>
+        <p className="lead">Live figures read from the contracts on every new block.</p>
+        {err && (
+          <p className="field-error" role="alert">
+            Could not read the contracts: {err}
+          </p>
+        )}
+        {!h && !err && <p className="hint">Loading…</p>}
+        {h && (
+          <dl className="kv">
+            <dt>Registrations</dt>
+            <dd>
+              {h.paused ? (
+                <span className="badge badge-grace">PAUSED until {fmtTime(h.pausedUntil)}</span>
+              ) : (
+                <span className="badge badge-active">Open</span>
+              )}{" "}
+              <span className="hint-inline">Renewals and record changes are never paused.</span>
+            </dd>
+            <dt>Price per year</dt>
+            <dd className="mono">
+              3 chars {fmtEth(h.prices[0])} · 4 chars {fmtEth(h.prices[1])} · 5+ chars {fmtEth(h.prices[2])}
+            </dd>
+            <dt>Premium on lapsed names</dt>
+            <dd className="mono">{fmtEth(h.startPremium)}, halving daily for 21 days</dd>
+            <dt>Zone</dt>
+            <dd className="mono">.{config.zone}</dd>
+            <dt>Registry contract</dt>
+            <dd className="mono">{config.registry}</dd>
+            <dt>Registrar contract</dt>
+            <dd className="mono">
+              {config.registrar}{" "}
+              {wired ? (
+                <span className="badge badge-active">authorised</span>
+              ) : (
+                <span className="badge badge-lapsed">NOT the registry's registrar</span>
+              )}
+            </dd>
+            <dt>Admin</dt>
+            <dd className="mono">{h.registryAdmin}</dd>
+            <dt>Registrar revenue</dt>
+            <dd className="mono">{fmtEth(h.revenue)}</dd>
+          </dl>
+        )}
+      </section>
+    </div>
   );
 }

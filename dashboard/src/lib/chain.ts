@@ -31,10 +31,18 @@ export function useBlockNumber(client: PublicClient, pollingInterval = 2000): bi
   return block;
 }
 
+/** Human-readable error. viem nests a decoded custom error (e.g. NotAuthorized) a few causes
+ *  deep; surface its name so users see why a call would revert. */
 export function errorText(e: unknown): string {
-  if (typeof e === "object" && e !== null) {
-    const any = e as { shortMessage?: string; message?: string };
-    return any.shortMessage ?? any.message ?? String(e);
+  if (typeof e !== "object" || e === null) return String(e);
+  const top = e as { shortMessage?: string; message?: string };
+  const base = top.shortMessage ?? top.message ?? String(e);
+  let cur: unknown = e;
+  for (let i = 0; i < 6 && typeof cur === "object" && cur !== null; i++) {
+    const c = cur as { data?: { errorName?: string }; cause?: unknown };
+    const name = c.data?.errorName;
+    if (name) return base.includes(name) ? base : `${base} (${name})`;
+    cur = c.cause;
   }
-  return String(e);
+  return base;
 }
