@@ -34,17 +34,23 @@ class UdpServer(asyncio.DatagramProtocol):
         self.transport = transport  # type: ignore[assignment]
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-        # Rate-limit before resolving: dropped or slipped queries cost no chain reads.
+        metrics = self.resolver.metrics
+        # Rate-limit before resolving: dropped or slipped queries cost no chain reads. A valid
+        # DNS server cookie proves the source address is real, so such clients are exempt.
         if self.rrl is not None:
             verdict = self.rrl.check(addr[0])
             if verdict is not Verdict.ALLOW:
-                self.rate_limited += 1
-                tc = Resolver.truncated_for(data) if verdict is Verdict.SLIP else None
-                if tc is not None and self.transport is not None:
-                    self.transport.sendto(tc, addr)
-                return
+                cookies = self.resolver.cookies
+                if not (cookies and cookies.check_wire(data, addr[0])):
+                    self.rate_limited += 1
+                    metrics.inc("bdns_rate_limited_total", transport="udp", action=verdict.value)
+                    tc = Resolver.truncated_for(data) if verdict is Verdict.SLIP else None
+                    if tc is not None and self.transport is not None:
+                        self.transport.sendto(tc, addr)
+                    return
         if len(self._tasks) >= self.max_in_flight:
             self.dropped += 1
+            metrics.inc("bdns_dropped_total", transport="udp")
             return
         task = asyncio.get_running_loop().create_task(self._answer(data, addr))
         self._tasks.add(task)
@@ -52,7 +58,9 @@ class UdpServer(asyncio.DatagramProtocol):
 
     async def _answer(self, data: bytes, addr: tuple[str, int]) -> None:
         try:
-            wire: bytes | None = (await self.resolver.handle(data, udp=True)).wire
+            wire: bytes | None = (
+                await self.resolver.handle(data, udp=True, client=addr[0], transport="udp")
+            ).wire
         except MalformedQuery as exc:
             log.debug("malformed datagram from %s: %s", addr[0], exc)
             wire = Resolver.formerr_for(data)

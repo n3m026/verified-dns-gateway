@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 from dataclasses import dataclass, field
 
 import dns.message
+import dns.rdata
 import dns.rdatatype
 import pytest
 
 from bdns_resolver.cache import TTLCache
 from bdns_resolver.core import Resolver, Upstream
-from bdns_resolver.registry import Lookup, RegistryError
+from bdns_resolver.registry import Lookup, RegistryError, name_chain
 
 CHAIN_T0 = 1_700_000_000
 
@@ -25,27 +27,59 @@ class FakeClock:
         self.t += s
 
 
+def rdata(rdtype: str, text: str) -> bytes:
+    """Presentation format -> RDATA wire (what the contract stores per record)."""
+    return dns.rdata.from_text("IN", rdtype, text).to_wire()
+
+
 @dataclass
 class FakeRegistry:
-    """In-memory stand-in for the contract: name -> (record, expiresAt)."""
+    """In-memory stand-in for the v3 contract. `expiry` maps 2LDs to expiresAt; `names` maps
+    every live name (2LD or subname) to {rrtype: (RDATA, ...)}."""
 
     chain_now: int = CHAIN_T0
-    records: dict[str, tuple[str, int]] = field(default_factory=dict)
+    zone: str = "bdns"
+    block: int = 0
+    expiry: dict[str, int] = field(default_factory=dict)
+    names: dict[str, dict[int, tuple[bytes, ...]]] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     fail: bool = False
     error: Exception = field(default_factory=lambda: RegistryError("rpc down"))
 
     def set(self, name: str, record: str, lease: int) -> None:
-        self.records[name] = (record, self.chain_now + lease)
+        """Register `name`'s 2LD for `lease` seconds and give `name` one A/AAAA record
+        (a non-IP `record` stores malformed RDATA)."""
+        self.expiry[name_chain(name, self.zone)[0]] = self.chain_now + lease
+        try:
+            ip = ipaddress.ip_address(record)
+            rtype, wire = (dns.rdatatype.A if ip.version == 4 else dns.rdatatype.AAAA), ip.packed
+        except ValueError:
+            rtype, wire = dns.rdatatype.A, b""  # 3-byte A RDATA: malformed
+        self.names.setdefault(name, {})[rtype] = (wire,)
 
-    async def lookup(self, name: str) -> Lookup:
+    def set_rrset(self, name: str, rdtype: str, *texts: str) -> None:
+        t = dns.rdatatype.from_text(rdtype)
+        self.names.setdefault(name, {})[t] = tuple(rdata(rdtype, x) for x in texts)
+
+    async def lookup(self, name: str, qtype: int) -> Lookup:
         self.calls.append(name)
         if self.fail:
             raise self.error
-        rec = self.records.get(name)
-        if rec is None or self.chain_now > rec[1]:
-            return Lookup(False, "", rec[1] if rec else 0, self.chain_now)
-        return Lookup(True, rec[0], rec[1], self.chain_now)
+        cut = name_chain(name, self.zone)[0]
+        exp = self.expiry.get(cut)
+        base = {"name": name, "zone_cut": cut, "expires_at": exp or 0,
+                "chain_now": self.chain_now, "block": self.block}
+        if exp is None or self.chain_now > exp:
+            return Lookup(zone_live=False, exists=False, **base)
+        rr = self.names.get(name)
+        top = self.names.get(cut, {})
+        rrsets = {} if rr is None else {qtype: rr.get(qtype, ()), dns.rdatatype.CNAME: rr.get(dns.rdatatype.CNAME, ())}
+        if name == cut and rr is not None:
+            rrsets[dns.rdatatype.NS] = top.get(dns.rdatatype.NS, ()) if qtype == dns.rdatatype.NS else rrsets.get(dns.rdatatype.NS, ())
+        return Lookup(
+            zone_live=True, exists=rr is not None, rrsets=rrsets,
+            delegation=top.get(dns.rdatatype.NS, ()), ds=top.get(dns.rdatatype.DS, ()), **base,
+        )
 
 
 @pytest.fixture

@@ -88,12 +88,17 @@ def _hex(b: str) -> bytes:
 
 
 def verify_storage(
-    state_root: bytes, address: bytes, slots: list[int], response: dict
+    state_root: bytes,
+    address: bytes,
+    slots: list[int],
+    response: dict,
+    expected_code_hash: bytes | None = None,
 ) -> dict[int, int]:
     """Verify an eth_getProof response for `address` and `slots` against `state_root`.
 
     Returns {slot: value}. Values claimed by the RPC must equal the proven values; any
-    disagreement is treated as tampering.
+    disagreement is treated as tampering. With `expected_code_hash`, the proven account must
+    also run exactly that bytecode, so storage is never decoded with the wrong layout (G-03).
     """
     try:
         account_proof = [_hex(n) for n in response["accountProof"]]
@@ -109,6 +114,8 @@ def verify_storage(
     if not isinstance(account, list) or len(account) != 4:
         raise ProofError("account is not [nonce, balance, storageRoot, codeHash]")
     storage_root = account[2]
+    if expected_code_hash is not None and account[3] != expected_code_hash:
+        raise ProofError("registry account runs unexpected bytecode (code hash mismatch)")
     if storage_root != claimed_storage_hash:
         raise ProofError("storageHash differs from the proven account's storageRoot")
 

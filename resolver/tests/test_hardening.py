@@ -15,7 +15,8 @@ from bdns_resolver import invalidation
 from bdns_resolver.cache import MAX_STALE, STALE_TTL, TTLCache
 from bdns_resolver.core import MAX_QUERY_BYTES, Upstream
 from bdns_resolver.proof import ProofError
-from bdns_resolver.registry import Lookup, name_hash
+from bdns_resolver.metrics import Metrics
+from bdns_resolver.registry import HeaderSource, Lookup, node_of
 from bdns_resolver.rrl import ResponseRateLimiter, Verdict
 from bdns_resolver.tcp import start_tcp
 from bdns_resolver.udp import start_udp
@@ -68,16 +69,21 @@ async def test_stale_never_outlives_lease(make_resolver, registry, clock):
     assert r.rcode() == dns.rcode.SERVFAIL
 
 
+def live(name: str, remaining: int = 3600, block: int = 0) -> Lookup:
+    return Lookup(name=name, zone_live=True, exists=True, expires_at=CHAIN_T0 + remaining,
+                  chain_now=CHAIN_T0, block=block)
+
+
 def test_stale_window_capped(clock):
     c = TTLCache(max_ttl=30, negative_ttl=5, clock=clock)
-    c.put("a", Lookup(True, "192.0.2.1", CHAIN_T0 + 365 * 86400, CHAIN_T0))
+    c.put(("a.bdns", 1), live("a.bdns", 365 * 86400))
     clock.advance(30 + MAX_STALE - 1)
-    assert c.get_stale("a") is not None
+    assert c.get_stale(("a.bdns", 1)) is not None
     clock.advance(1)
-    assert c.get_stale("a") is None
-    c.put("n", Lookup(False, "", 0, CHAIN_T0))
+    assert c.get_stale(("a.bdns", 1)) is None
+    c.put(("n.bdns", 1), Lookup(name="n.bdns", zone_live=False, exists=False, chain_now=CHAIN_T0))
     clock.advance(6)
-    assert c.get_stale("n") is None  # negative answers are never served stale
+    assert c.get_stale(("n.bdns", 1)) is None  # negative answers are never served stale
 
 
 # ---------------------------------------------------------- event invalidation
@@ -85,22 +91,22 @@ def test_stale_window_capped(clock):
 
 def test_invalidate_by_name_hash_drops_fresh_and_stale(clock):
     c = TTLCache(max_ttl=300, negative_ttl=5, clock=clock)
-    c.put("example.bdns", Lookup(True, "192.0.2.1", CHAIN_T0 + 3600, CHAIN_T0))
-    assert c.invalidate_hash(name_hash("example.bdns"))
-    assert c.get("example.bdns") is None and c.get_stale("example.bdns") is None
-    assert not c.invalidate_hash(name_hash("unknown.bdns"))
+    c.put(("example.bdns", 1), live("example.bdns"))
+    assert c.invalidate_hash(node_of("example.bdns"))
+    assert c.get(("example.bdns", 1)) is None and c.get_stale(("example.bdns", 1)) is None
+    assert not c.invalidate_hash(node_of("unknown.bdns"))
 
 
 def test_reads_older_than_scanned_block_are_not_cached(clock):
     c = TTLCache(max_ttl=300, negative_ttl=5, clock=clock)
     c.min_block = 10
-    ttl = c.put("a", Lookup(True, "192.0.2.1", CHAIN_T0 + 3600, CHAIN_T0, block=9))
-    assert ttl == 0 and c.get("a") is None
-    assert c.put("a", Lookup(True, "192.0.2.1", CHAIN_T0 + 3600, CHAIN_T0, block=10)) == 300
+    ttl = c.put(("a.bdns", 1), live("a.bdns", block=9))
+    assert ttl == 0 and c.get(("a.bdns", 1)) is None
+    assert c.put(("a.bdns", 1), live("a.bdns", block=10)) == 300
 
 
 class FakeRpc:
-    """Just enough of RpcRegistry for the poller: eth_blockNumber + eth_getLogs."""
+    """Just enough of RpcRegistry for the poller: the head header + eth_getLogs."""
 
     address = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
 
@@ -108,10 +114,13 @@ class FakeRpc:
         self.head = 5
         self.logs: dict[int, list[dict]] = {}
         self.ranges: list[tuple[int, int]] = []
+        self.metrics = Metrics()
+        self.headers = HeaderSource([object()], "latest")  # type: ignore[list-item]
 
     async def rpc(self, method: str, params: list) -> object:
-        if method == "eth_blockNumber":
-            return hex(self.head)
+        if method == "eth_getBlockByNumber":
+            assert params == ["latest", False]
+            return {"number": hex(self.head)}
         assert method == "eth_getLogs"
         f = params[0]
         start, end = int(f["fromBlock"], 16), int(f["toBlock"], 16)
@@ -123,19 +132,22 @@ class FakeRpc:
 async def test_poller_evicts_names_from_event_topics(clock):
     c = TTLCache(max_ttl=300, negative_ttl=5, clock=clock)
     rpc = FakeRpc()
-    c.put("old.bdns", Lookup(True, "192.0.2.1", CHAIN_T0 + 3600, CHAIN_T0, block=4))
+    c.put(("old.bdns", 1), live("old.bdns", block=4))
     assert await invalidation.poll_once(rpc, c, first=True) == 1  # read before poller start
     assert c.min_block == 5
 
-    c.put("example.bdns", Lookup(True, "192.0.2.1", CHAIN_T0 + 3600, CHAIN_T0, block=5))
-    c.put("other.bdns", Lookup(True, "192.0.2.2", CHAIN_T0 + 3600, CHAIN_T0, block=5))
-    topic = "0x" + name_hash("example.bdns").hex()
-    rpc.logs[7] = [{"topics": [invalidation.TOPICS[1], topic]}]  # DomainUpdated
+    c.put(("example.bdns", 1), live("example.bdns", block=5))
+    c.put(("www.example.bdns", 1), live("www.example.bdns", block=5))
+    c.put(("other.bdns", 1), live("other.bdns", block=5))
+    topic = "0x" + node_of("example.bdns").hex()
+    rpc.logs[7] = [{"topics": [invalidation.TOPICS[5], topic]}]  # RRsetChanged
     rpc.head = 1500
-    assert await invalidation.poll_once(rpc, c) == 1
-    assert c.get("example.bdns") is None and c.get("other.bdns") is not None
+    assert await invalidation.poll_once(rpc, c) == 2  # the 2LD and its subname
+    assert c.get(("example.bdns", 1)) is None and c.get(("other.bdns", 1)) is not None
     assert rpc.ranges == [(6, 1005), (1006, 1500)]  # chunked by MAX_RANGE
     assert c.min_block == 1500
+    assert rpc.metrics.value("bdns_head_block") == 1500
+    assert rpc.metrics.value("bdns_invalidations_total") == 3
 
 
 async def test_poller_survives_rpc_errors(clock, monkeypatch):
@@ -144,6 +156,8 @@ async def test_poller_survives_rpc_errors(clock, monkeypatch):
 
     class Down:
         address = FakeRpc.address
+        metrics = Metrics()
+        headers = HeaderSource([object()], "latest")  # type: ignore[list-item]
 
         async def rpc(self, method, params):
             nonlocal calls
@@ -295,15 +309,18 @@ async def test_rpc_errors_are_outages_but_bad_headers_are_proof_failures(fake_rp
     reg = RpcRegistry(url, FakeRpc.address, timeout=1)
     replies["eth_getBlockByNumber"] = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000}}
     with pytest.raises(RegistryError):  # outage: serve-stale may apply
-        await reg.lookup("example.bdns")
+        await reg.lookup("example.bdns", 1)
     replies["eth_getBlockByNumber"] = {"jsonrpc": "2.0", "id": 1, "result": {"number": "0x1"}}
+    reg.headers.invalidate()
     with pytest.raises(ProofError):  # malformed header: never stale
-        await reg.lookup("example.bdns")
+        await reg.lookup("example.bdns", 1)
     unreachable = RpcRegistry("http://127.0.0.1:9", FakeRpc.address, timeout=0.5)
     with pytest.raises(RegistryError):
         await unreachable.rpc("eth_blockNumber", [])
     with pytest.raises(ValueError):
         RpcRegistry(url, "0x1234")
+    await reg.close()
+    await unreachable.close()
 
 
 async def test_tcp_connection_cap(make_resolver):
@@ -315,3 +332,57 @@ async def test_tcp_connection_cap(make_resolver):
     assert await asyncio.wait_for(reader.read(), 2) == b""  # refused: closed immediately
     writer.close()
     server.close()
+
+
+# ------------------------------------------------------------- reorg detection
+
+
+class ForkingRpc(FakeRpc):
+    """A chain whose blocks have hashes, and which can be reorganised."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fork = "a"
+
+    def _block(self, n: int) -> dict:
+        return {"number": hex(n), "hash": f"0x{self.fork}{n:063x}", "parentHash": f"0x{self.fork}{n - 1:063x}"}
+
+    async def rpc(self, method: str, params: list) -> object:
+        if method == "eth_getBlockByNumber":
+            n = self.head if params[0] == "latest" else int(params[0], 16)
+            return self._block(n) if n <= self.head else None
+        return await super().rpc(method, params)
+
+
+@pytest.mark.parametrize("new_head", [5, 6, 9, 3])  # same height, +1, further ahead, shorter chain
+async def test_reorg_flushes_the_whole_cache(clock, new_head):
+    c = TTLCache(max_ttl=300, negative_ttl=5, clock=clock)
+    rpc = ForkingRpc()
+    await invalidation.poll_once(rpc, c, first=True)
+    c.put(("example.bdns", 1), live("example.bdns", block=5))
+    c.put(("other.bdns", 1), live("other.bdns", block=5))
+    assert await invalidation.poll_once(rpc, c) == 0  # nothing happened: nothing dropped
+    assert c.get(("example.bdns", 1)) is not None
+
+    rpc.fork, rpc.head = "b", new_head  # block 5 is replaced by a different block
+    assert await invalidation.poll_once(rpc, c) == 2
+    assert len(c) == 0 and c.get_stale(("example.bdns", 1)) is None, "no stale copy survives"
+    assert c.min_block == new_head and c.min_block_hash == rpc._block(new_head)["hash"]
+    assert rpc.metrics.value("bdns_reorgs_total") == 1
+    assert rpc.ranges == [], "no log scan across a reorg: everything was dropped instead"
+    c.put(("example.bdns", 1), live("example.bdns", block=new_head))
+    assert await invalidation.poll_once(rpc, c) == 0  # the new branch is now the baseline
+    assert rpc.metrics.value("bdns_reorgs_total") == 1
+
+
+async def test_normal_chain_growth_is_not_a_reorg(clock):
+    c = TTLCache(max_ttl=300, negative_ttl=5, clock=clock)
+    rpc = ForkingRpc()
+    await invalidation.poll_once(rpc, c, first=True)
+    c.put(("example.bdns", 1), live("example.bdns", block=5))
+    for head in (6, 7, 2500):  # +1 (parent hash check), +1, far ahead (old block re-read)
+        rpc.head = head
+        await invalidation.poll_once(rpc, c)
+    assert c.get(("example.bdns", 1)) is not None
+    assert rpc.metrics.value("bdns_reorgs_total") == 0
+    assert c.min_block == 2500 and c.min_block_hash == rpc._block(2500)["hash"]

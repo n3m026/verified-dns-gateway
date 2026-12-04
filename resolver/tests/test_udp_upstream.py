@@ -135,7 +135,7 @@ async def test_unexpected_resolver_error_still_answers_formerr():
     from bdns_resolver.udp import UdpServer
 
     class Boom:
-        async def handle(self, data, *, udp):
+        async def handle(self, data, **kw):
             raise RuntimeError("bug")
 
     sent = []

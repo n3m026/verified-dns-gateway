@@ -53,7 +53,7 @@ async def test_unregistered_name_is_nxdomain_with_soa(resolver: Resolver):
     assert r.authority[0].ttl == 5  # negative TTL
 
 
-async def test_non_ip_record_answers_nodata(resolver: Resolver):
+async def test_malformed_rdata_is_skipped_as_nodata(resolver: Resolver):
     r = parse((await resolver.handle(query("garbage.bdns."), udp=True)).wire)
     assert r.rcode() == dns.rcode.NOERROR and not r.answer
 

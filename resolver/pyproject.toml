@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bdns-resolver"
-version = "0.1.0"
-description = "UDP + DNS-over-HTTPS (RFC 8484) resolver for names stored in SecureDNSRegistry"
+version = "0.3.0"
+description = "Proof-verified UDP/TCP/DoT/DoH resolver with online DNSSEC for names in BdnsRegistry (v3)"
 requires-python = ">=3.11"
 license = "MIT"
 # Application, not a library: dependencies are pinned for reproducible builds.
@@ -15,6 +15,8 @@ dependencies = [
   # Merkle-Patricia proof verification (eth_getProof): RLP decoding + keccak256
   "rlp==5.0.0",
   "eth-hash[pycryptodome]==0.8.0",
+  # Online DNSSEC signing (Ed25519 / ECDSA P-256) via dnspython's dns.dnssec
+  "cryptography==51.0.0",
 ]
 
 [project.optional-dependencies]
@@ -39,6 +41,8 @@ asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
   # emitted inside web3's aiohttp session setup on Python >= 3.12.7; not our code
   "ignore:enable_cleanup_closed ignored:DeprecationWarning",
+  # dnspython registers every DNSSEC algorithm, including the deprecated DSA; we never use it
+  "ignore::cryptography.utils.CryptographyDeprecationWarning",
 ]
 
 [tool.coverage.run]

@@ -7,7 +7,16 @@ import rlp
 from eth_hash.auto import keccak
 
 from bdns_resolver.proof import EMPTY_TRIE_ROOT, ProofError, verify_mpt, verify_storage
-from bdns_resolver.registry import decode_string
+from bdns_resolver.registry import (
+    bytes_length,
+    data_slots,
+    decode_bytes,
+    name_chain,
+    name_slots,
+    node_of,
+    rrset_slot,
+    split_rrset,
+)
 
 
 def _leaf_trie(key: bytes, value: bytes) -> tuple[bytes, list[bytes]]:
@@ -56,16 +65,46 @@ def test_malformed_get_proof_response(response):
         verify_storage(b"\x11" * 32, b"\x22" * 20, [1], response)
 
 
-def test_decode_solidity_strings():
-    short = int.from_bytes(b"192.0.2.10".ljust(31, b"\0") + bytes([2 * 10]), "big")
-    assert decode_string(short, []) == "192.0.2.10"
-    text = b"2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff"  # 38 bytes: long-string layout
-    data = [int.from_bytes(text[:32], "big"), int.from_bytes(text[32:].ljust(32, b"\0"), "big")]
-    assert decode_string(2 * len(text) + 1, data) == text.decode()
+def test_decode_solidity_bytes():
+    rd = bytes([0, 4, 192, 0, 2, 10])  # one A record (192.0.2.10), contract framing
+    short = int.from_bytes(rd.ljust(31, b"\x00") + bytes([2 * len(rd)]), "big")
+    assert decode_bytes(short, []) == rd
+    long = bytes(range(40))  # 40 bytes: long layout, data at keccak(slot)
+    data = [int.from_bytes(long[:32], "big"), int.from_bytes(long[32:].ljust(32, b"\x00"), "big")]
+    assert decode_bytes(2 * len(long) + 1, data) == long
     with pytest.raises(ProofError):
-        decode_string(2 * 65 + 1, data)  # longer than the contract's 64-byte limit
+        bytes_length(2 * 513 + 1)  # longer than MAX_RRSET_BYTES
     with pytest.raises(ProofError):
-        decode_string(2 * 40, [])  # short-string flag with an impossible length
+        bytes_length(2 * 40)  # short flag with an impossible length
+    with pytest.raises(ProofError):
+        bytes_length(2 * 20 + 1)  # long flag with a length that fits inline
+    assert data_slots(7, 31) == [] and len(data_slots(7, 512)) == 16
+
+
+def test_split_rrset_framing():
+    assert split_rrset(b"") == ()
+    assert split_rrset(b"\x00\x01a\x00\x02bc") == (b"a", b"bc")
+    for bad in (b"\x00", b"\x00\x03ab", b"\x00\x00", b"\x00\x01a\x00"):
+        with pytest.raises(ProofError):
+            split_rrset(bad)
+
+
+def test_name_chain():
+    assert name_chain("www.Example.bdns.", "bdns") == ["example.bdns", "www.example.bdns"]
+    assert name_chain("a.b.c.d.e.bdns", "bdns")[0] == "e.bdns"
+    assert name_chain("bdns", "bdns") == [] and name_chain("example.bdnsx", "bdns") == []
+
+
+def test_slot_derivations_match_solidity():
+    """Same formulas as test_StorageLayoutPinned (forge): keccak(key . slot) nesting."""
+    node = node_of("www.example.bdns")
+    base, word1, gen = name_slots(node)
+    assert base == int.from_bytes(keccak(node + (13).to_bytes(32, "big")), "big")
+    assert word1 == base + 1
+    assert gen == int.from_bytes(keccak(node + (14).to_bytes(32, "big")), "big")
+    l1 = keccak(node + (15).to_bytes(32, "big"))
+    l2 = keccak((1).to_bytes(32, "big") + l1)
+    assert rrset_slot(node, 1, 1) == int.from_bytes(keccak((1).to_bytes(32, "big") + l2), "big")
 
 
 # ----------------------- reference trie builder (exercises branch/extension/inline paths)
@@ -203,6 +242,13 @@ def test_verify_storage_rejects_missing_or_malformed_account():
     root, address, slots, response = _world({5: 42}, account_fields=3)
     with pytest.raises(ProofError, match="nonce"):
         verify_storage(root, address, slots, response)
+
+
+def test_verify_storage_pins_code_hash():
+    root, address, slots, response = _world({5: 42})
+    assert verify_storage(root, address, slots, response, keccak(b"code"))[5] == 42
+    with pytest.raises(ProofError, match="code hash"):
+        verify_storage(root, address, slots, response, keccak(b"other code"))
 
 
 def test_structurally_invalid_nodes():
