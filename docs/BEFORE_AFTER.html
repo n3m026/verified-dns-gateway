@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verified-dns-gateway: before / after report</title>
+<style>
+:root{--bg:#fbfaf8;--fg:#1d1d1f;--muted:#5f6368;--line:#e3e1dc;--card:#ffffff;--code:#f3f1ec;--accent:#2b5fb4;
+--crit:#b3261e;--high:#c25e00;--med:#8a6d00;--low:#3c6e47;--side:#f4f2ee}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#e8e6e3;--muted:#a3a3a8;--line:#2e2e33;--card:#1b1b1e;--code:#232327;
+--accent:#8ab4f8;--crit:#f28b82;--high:#fbbc6a;--med:#e6c65c;--low:#81c995;--side:#18181b}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;padding:24px 18px;background:var(--side);border-right:1px solid var(--line);font-size:13.5px}
+aside .brand{font-weight:700;font-size:15px;margin-bottom:4px}
+aside .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+.nav-part{margin-bottom:18px}
+.nav-title{display:block;font-weight:600;color:var(--fg);text-decoration:none;margin-bottom:6px}
+aside ul{list-style:none;margin:0;padding:0 0 0 8px;border-left:2px solid var(--line)}
+aside li a{display:block;padding:3px 8px;color:var(--muted);text-decoration:none;border-radius:4px}
+aside li a:hover{color:var(--fg);background:var(--code)}
+main{padding:40px 56px 96px;max-width:1080px}
+.cover{padding:8px 0 28px;border-bottom:1px solid var(--line);margin-bottom:32px}
+.cover h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+.cover p{color:var(--muted);margin:4px 0}
+.part-label{display:inline-block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600;margin-bottom:4px}
+h2{font-size:28px;line-height:1.25;margin:8px 0 16px}
+h3{font-size:22px;margin:44px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+h4{font-size:18px;margin:30px 0 10px}
+h5{font-size:16px;margin:24px 0 8px}
+h2,h3,h4,h5{position:relative}
+.anchor{position:absolute;left:-1.1em;color:var(--muted);text-decoration:none;opacity:0;font-weight:400}
+h2:hover .anchor,h3:hover .anchor,h4:hover .anchor,h5:hover .anchor{opacity:.6}
+a{color:var(--accent)}
+p,li{max-width:78ch}
+code{font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto}
+pre code{background:none;padding:0;font-size:13px}
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--code);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+blockquote.note{margin:16px 0;padding:12px 16px;border-left:4px solid var(--accent);background:var(--card);border-radius:0 8px 8px 0}
+blockquote.note p{margin:4px 0}
+.sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor;vertical-align:middle;margin-left:6px;white-space:nowrap}
+.sev-critical{color:var(--crit)}.sev-high{color:var(--high)}.sev-medium{color:var(--med)}.sev-low{color:var(--low)}
+hr{border:none;border-top:1px solid var(--line);margin:32px 0}
+hr.part-break{border-top:3px double var(--line);margin:72px 0 40px}
+@media (max-width:900px){.layout{display:block}aside{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}main{padding:24px 20px 64px}}
+@media print{aside{display:none}.layout{display:block}main{max-width:none;padding:0}h3{break-after:avoid}pre,.table-wrap{break-inside:avoid}.anchor{display:none}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside aria-label="Contents">
+<div class="brand">verified-dns-gateway</div>
+<div class="sub">Before / after report</div>
+<div class="nav-part"><a class="nav-title" href="#ba-part">Before / after: v2 → v3</a><ul><li><a href="#ba-1-headline">1. Headline</a></li><li><a href="#ba-2-maturity-scorecard-0-absent-5-production-grade">2. Maturity scorecard (0 = absent, 5 = production-grade)</a></li><li><a href="#ba-3-features">3. Features</a></li><li><a href="#ba-4-verification">4. Verification</a></li><li><a href="#ba-5-performance-new-no-numbers-existed-before">5. Performance (new: no numbers existed before)</a></li><li><a href="#ba-6-size-of-the-codebase-lines">6. Size of the codebase (lines)</a></li><li><a href="#ba-7-what-is-still-not-done">7. What is still not done</a></li></ul></div>
+</aside>
+<main>
+<header class="cover">
+<h1>verified-dns-gateway: before / after report</h1>
+<p>What changed between v2 (commit 5c19991) and v3 (current working tree): maturity, features, verification, performance and what is still open.</p>
+
+<p>Source: <code>docs/BEFORE_AFTER.md</code></p>
+</header>
+<section class="part" id="ba-part">
+<div class="part-label">Before / after: v2 → v3</div>
+<h2 id="ba-before-after-verified-dns-gateway-v2-v3"><a class="anchor" href="#ba-before-after-verified-dns-gateway-v2-v3" aria-hidden="true">#</a>Before / after: verified-dns-gateway v2 → v3</h2>
+<blockquote class="note">
+<p><strong>Before</strong> = commit <code>5c19991</code> (v2). Its test counts were re-run locally at the start of the work
+(52 forge, 101 pytest, all green); other v2 figures come from its README and CI run
+<code>46893858554</code>. <strong>After</strong> = the current working tree (v3, not committed), measured locally with
+Foundry 1.10.1, Python 3.14 and Node 24. Docker was not available, so the compose stack was
+run natively (anvil → deployer → resolver), not through <code>docker compose</code>.</p>
+</blockquote>
+<hr>
+<h3 id="ba-1-headline"><a class="anchor" href="#ba-1-headline" aria-hidden="true">#</a>1. Headline</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Before (v2)</th>
+<th>After (v3)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Maturity level</td>
+<td><strong>L2</strong> (upper end): verified lab prototype, local only</td>
+<td><strong>L2</strong> (upper end), <strong>unchanged</strong>: levels are reached by deployment, users, external review and operations, and none of those happened. What improved is capability (section 2): most code-level gaps are closed, all tested locally only</td>
+</tr>
+<tr>
+<td>What would move the level</td>
+<td>—</td>
+<td>L3: public testnet + resolver serving outside users for weeks. L4: external audit, mainnet, months of monitored uptime</td>
+</tr>
+<tr>
+<td>Single most serious gap</td>
+<td>Anyone could register <code>login.&lt;someone&#39;s name&gt;</code> (no parent authority)</td>
+<td>Closed: only the parent&#39;s owner creates subnames; proved with Halmos</td>
+</tr>
+<tr>
+<td>Resolver trust</td>
+<td>One RPC&#39;s block header trusted blindly</td>
+<td><code>k</code>-of-<code>n</code> providers must agree on the header; a lying provider is outvoted; failover; code-hash pin</td>
+</tr>
+<tr>
+<td>Gaps closed (of 26)</td>
+<td>—</td>
+<td>18 closed, 6 partly closed or improved, 2 open (G-04 accepted by design, G-05 dashboard reads)</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="ba-2-maturity-scorecard-0-absent-5-production-grade"><a class="anchor" href="#ba-2-maturity-scorecard-0-absent-5-production-grade" aria-hidden="true">#</a>2. Maturity scorecard (0 = absent, 5 = production-grade)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th align="center">Before</th>
+<th align="center">After</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Contract security engineering</td>
+<td align="center">4.0</td>
+<td align="center"><strong>4.5</strong></td>
+<td>Parent authority, generations, bounded and time-locked admin</td>
+</tr>
+<tr>
+<td>Verification depth</td>
+<td align="center">4.0</td>
+<td align="center"><strong>4.5</strong></td>
+<td>v3 Halmos + invariants, mutation testing in CI, wallet e2e</td>
+</tr>
+<tr>
+<td>Supply chain and CI</td>
+<td align="center">4.0</td>
+<td align="center">4.0</td>
+<td>Unchanged (images still unsigned, no SBOM)</td>
+</tr>
+<tr>
+<td>Resolver trust model</td>
+<td align="center">2.5</td>
+<td align="center"><strong>4.0</strong></td>
+<td>Header quorum, code-hash pin, block tag, chain-of-custody checks</td>
+</tr>
+<tr>
+<td>DNS protocol completeness</td>
+<td align="center">2.0</td>
+<td align="center"><strong>4.0</strong></td>
+<td>All record types, delegation, DNSSEC, DoT, cookies, padding</td>
+</tr>
+<tr>
+<td>Naming-system features</td>
+<td align="center">1.5</td>
+<td align="center"><strong>4.0</strong></td>
+<td>Hierarchy, NFTs, rent, premium, renewals</td>
+</tr>
+<tr>
+<td>Performance and scalability</td>
+<td align="center">1.0</td>
+<td align="center"><strong>2.5</strong></td>
+<td>Measured for the first time; single-flight, LRU, pooling</td>
+</tr>
+<tr>
+<td>Operability and observability</td>
+<td align="center">1.0</td>
+<td align="center"><strong>3.5</strong></td>
+<td>Metrics, health checks, alert rules, runbooks</td>
+</tr>
+<tr>
+<td>Real deployment</td>
+<td align="center">1.0</td>
+<td align="center"><strong>1.5</strong></td>
+<td>Timelocked deploy script tested locally; still not deployed</td>
+</tr>
+<tr>
+<td>Economics and governance</td>
+<td align="center">1.0</td>
+<td align="center"><strong>3.5</strong></td>
+<td>Rent, premium, timelock, bounded admin</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td align="center">3.5</td>
+<td align="center"><strong>4.5</strong></td>
+<td>Deployment, operations, security policy; measured paper; drift fixed</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="ba-3-features"><a class="anchor" href="#ba-3-features" aria-hidden="true">#</a>3. Features</h3>
+<h4 id="ba-contracts"><a class="anchor" href="#ba-contracts" aria-hidden="true">#</a>Contracts</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Architecture</td>
+<td>One contract (<code>SecureDNSRegistry</code>)</td>
+<td>Registry + replaceable registrar (<code>src/v3/</code>); v2 kept as a frozen reference</td>
+</tr>
+<tr>
+<td>Namespace</td>
+<td>Flat; any string with dots</td>
+<td>TLD-bound 2LDs; subnames up to depth 4, created only by the parent&#39;s owner</td>
+</tr>
+<tr>
+<td>Ownership</td>
+<td>Address in a struct</td>
+<td>ERC-721 tokens, with approvals and operators</td>
+</tr>
+<tr>
+<td>Records</td>
+<td>One IPv4/IPv6 string, ≤ 64 bytes</td>
+<td>RRsets in DNS wire format, ≤ 512 bytes: A, AAAA, TXT, MX, CNAME, CAA, HTTPS, NS/DS, ...</td>
+</tr>
+<tr>
+<td>Re-registration safety</td>
+<td>Old record overwritten</td>
+<td>Generations: a new owner never sees old records or subnames</td>
+</tr>
+<tr>
+<td>Pricing</td>
+<td>Refundable 0.01 ETH deposit; <code>update</code> extended the lease for free</td>
+<td>Annual rent by label length (3 / 4 / 5+ chars); separate <code>renew()</code> anyone can pay; ≤ 5 years ahead</td>
+</tr>
+<tr>
+<td>Lapsed names</td>
+<td>Anyone, the second grace ends</td>
+<td>21-day premium halving daily</td>
+</tr>
+<tr>
+<td>Name rules</td>
+<td>ASCII letters/digits/hyphens; 63-byte labels <strong>not</strong> enforced</td>
+<td>63-byte labels enforced, IDNA hyphen rule, ≥ 3 characters for sale</td>
+</tr>
+<tr>
+<td>Admin</td>
+<td>One key; unbounded pause and deposit</td>
+<td>48 h timelock + multisig; prices ≤ 2x per 30 days; pause ≤ 14 days; renewals and records never paused</td>
+</tr>
+<tr>
+<td>Upgrade path</td>
+<td>Redeploy and lose names</td>
+<td>Swap the registrar; names untouched</td>
+</tr>
+</tbody></table></div>
+<h4 id="ba-resolver"><a class="anchor" href="#ba-resolver" aria-hidden="true">#</a>Resolver</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Proof verification</td>
+<td>Domain struct slots against one header</td>
+<td>Whole chain TLD → name (depth, parent, generation) + RRsets, in ≤ 3 proof rounds</td>
+</tr>
+<tr>
+<td>Header trust</td>
+<td>Trusted from one RPC</td>
+<td><code>--quorum k</code> across providers, or a light client by configuration</td>
+</tr>
+<tr>
+<td>Wrong contract at address</td>
+<td>Decoded silently</td>
+<td><code>--expected-code-hash</code> → SERVFAIL</td>
+</tr>
+<tr>
+<td>Reorgs</td>
+<td>Always <code>latest</code>; not detected</td>
+<td><code>--block-tag safe / finalized</code>; detected, cache flushed</td>
+</tr>
+<tr>
+<td>Answers</td>
+<td>A or AAAA only</td>
+<td>Every stored type, CNAME, referrals with DS at delegated names</td>
+</tr>
+<tr>
+<td>DNSSEC</td>
+<td>None</td>
+<td>Online Ed25519 signing, RFC 9824 compact denial, <code>--print-ds</code></td>
+</tr>
+<tr>
+<td>Transports</td>
+<td>UDP, TCP, DoH (HTTP/1.1)</td>
+<td>+ DNS over TLS; HTTP/2 DoH via proxy; cookies; padding</td>
+</tr>
+<tr>
+<td>Abuse limits</td>
+<td>UDP only</td>
+<td>+ per-client caps and token buckets on TCP/DoT/DoH (429), trusted-proxy IPs, single-flight, RPC concurrency cap</td>
+</tr>
+<tr>
+<td>Cache</td>
+<td>FIFO; one entry per name</td>
+<td>LRU per (name, type); subtree invalidation</td>
+</tr>
+<tr>
+<td>Observability</td>
+<td>Counters in memory only</td>
+<td>Prometheus <code>/metrics</code>, <code>/healthz</code>, container healthcheck, alert rules</td>
+</tr>
+<tr>
+<td>Public reachability</td>
+<td>Only clients pointed at it</td>
+<td><code>--registry-tld</code> serves names under a delegated real zone</td>
+</tr>
+</tbody></table></div>
+<h4 id="ba-dashboard"><a class="anchor" href="#ba-dashboard" aria-hidden="true">#</a>Dashboard</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Wallet actions</td>
+<td>commit, reveal, update, release</td>
+<td>buy (with price), renew, set any record type, create subnames, transfer, release</td>
+</tr>
+<tr>
+<td>Failed transactions</td>
+<td>Sent anyway; mined as reverted (gas wasted)</td>
+<td>Simulated first; the contract&#39;s error name is shown, nothing is sent</td>
+</tr>
+<tr>
+<td>Event log</td>
+<td>One request from the deploy block (fails on public RPCs)</td>
+<td>Paged in 2,000-block ranges</td>
+</tr>
+<tr>
+<td>Pending commitments</td>
+<td><code>sessionStorage</code> (lost with the tab)</td>
+<td><code>localStorage</code></td>
+</tr>
+<tr>
+<td>CSP</td>
+<td>Hard-coded to localhost Anvil</td>
+<td>Built from the deployment&#39;s RPC origin</td>
+</tr>
+<tr>
+<td>Wallet flows tested</td>
+<td>No</td>
+<td>Yes, end to end against real contracts on Anvil</td>
+</tr>
+<tr>
+<td>Interface</td>
+<td>One page of technical panels; raw error codes</td>
+<td>Five tabs, a four-step registration wizard with countdown, one card per task, plain-language errors, keyboard and screen-reader support, light/dark, phone layout</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="ba-4-verification"><a class="anchor" href="#ba-4-verification" aria-hidden="true">#</a>4. Verification</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Forge tests</td>
+<td>52</td>
+<td><strong>112</strong> (v3: 34 registry, 22 registrar, 3 deploy/timelock, invariant suite)</td>
+</tr>
+<tr>
+<td>Stateful invariants</td>
+<td>128,000 calls, 0 violations (v2)</td>
+<td>+ <strong>128,000 calls, 0 violations</strong> on v3 (5 properties against a ghost model)</td>
+</tr>
+<tr>
+<td>Halmos symbolic checks</td>
+<td>10</td>
+<td><strong>22</strong> (10 v2 + 12 v3)</td>
+</tr>
+<tr>
+<td>Contract coverage (lines)</td>
+<td>100% (v2)</td>
+<td>v2 100%, v3 registrar 100%, registry 99.3%</td>
+</tr>
+<tr>
+<td>Slither</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Mutation testing</td>
+<td>17 mutants, run by hand</td>
+<td><strong>22 mutants, scripted and in CI</strong>, all killed (hand-chosen by the author; no tool-generated set run)</td>
+</tr>
+<tr>
+<td>Resolver tests</td>
+<td>101 (96% branch coverage)</td>
+<td><strong>158</strong> (95% branch coverage)</td>
+</tr>
+<tr>
+<td>Dashboard tests</td>
+<td>43</td>
+<td><strong>84</strong>, including an end-to-end run of the whole app on Anvil</td>
+</tr>
+<tr>
+<td>Smoke checks</td>
+<td>14</td>
+<td><strong>21</strong> (17 resolver-side verified natively; 4 dashboard checks need Docker)</td>
+</tr>
+<tr>
+<td><code>npm audit</code>, Bandit</td>
+<td>0, 0</td>
+<td>0, 0</td>
+</tr>
+</tbody></table></div>
+<h4 id="ba-bugs-and-test-gaps-found-by-the-new-checks"><a class="anchor" href="#ba-bugs-and-test-gaps-found-by-the-new-checks" aria-hidden="true">#</a>Bugs and test gaps found by the new checks</h4>
+<ol>
+<li>Three resolver safety checks no test exercised (generation, TLD binding, inconsistent lookup), found by mutation testing; now covered.</li>
+<li>A forged-RPC test passing without its forgery ever applying; the tampering proxy now proves every forgery changes a reply.</li>
+<li>A mutation harness that reported &quot;survived&quot; because it never ran tests; it now fails loudly.</li>
+<li>Dashboard sending doomed transactions without reasons; now simulated with decoded errors.</li>
+<li>DoH behind a proxy putting all clients in one rate-limit bucket; trusted-proxy handling added.</li>
+<li>Gateway delegation impossible with a single-label TLD; <code>--registry-tld</code> mapping added.</li>
+<li>Two Halmos counterexamples, both spec-level (zero-address caller in OpenZeppelin; premium&#39;s intended jump at release).</li>
+</ol>
+<hr>
+<h3 id="ba-5-performance-new-no-numbers-existed-before"><a class="anchor" href="#ba-5-performance-new-no-numbers-existed-before" aria-hidden="true">#</a>5. Performance (new: no numbers existed before)</h3>
+<p>Local Anvil, loopback, 200 names (<code>bench/results/results.json</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Measurement</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Verified lookup on a cache miss</td>
+<td>p50 6.8 ms (p99 7.9 ms)</td>
+</tr>
+<tr>
+<td>Trusted <code>eth_call</code> of the same record</td>
+<td>p50 0.30 ms</td>
+</tr>
+<tr>
+<td>Proof verification CPU / proof data per lookup</td>
+<td>0.21 ms / 22 KB</td>
+</tr>
+<tr>
+<td>Cache hits over UDP</td>
+<td>~2,200 queries/s</td>
+</tr>
+<tr>
+<td>On-chain change visible</td>
+<td>p50 0.99 s, max 1.0 s</td>
+</tr>
+<tr>
+<td>200 identical concurrent misses</td>
+<td>3 RPC calls (402 measured without single-flight)</td>
+</tr>
+<tr>
+<td>Random-name flood from one client</td>
+<td>cut off after 122 queries</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="ba-6-size-of-the-codebase-lines"><a class="anchor" href="#ba-6-size-of-the-codebase-lines" aria-hidden="true">#</a>6. Size of the codebase (lines)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th align="right">Before</th>
+<th align="right">After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Contracts (<code>src/</code>)</td>
+<td align="right">430</td>
+<td align="right">1,136</td>
+</tr>
+<tr>
+<td>Contract tests (<code>test/</code>)</td>
+<td align="right">1,740</td>
+<td align="right">3,470</td>
+</tr>
+<tr>
+<td>Resolver source</td>
+<td align="right">1,117</td>
+<td align="right">2,143</td>
+</tr>
+<tr>
+<td>Resolver tests</td>
+<td align="right">1,522</td>
+<td align="right">2,461</td>
+</tr>
+<tr>
+<td>Dashboard (<code>dashboard/src</code>)</td>
+<td align="right">1,192</td>
+<td align="right">1,868</td>
+</tr>
+<tr>
+<td><code>docs/</code></td>
+<td align="right">0</td>
+<td align="right">1,376</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="ba-7-what-is-still-not-done"><a class="anchor" href="#ba-7-what-is-still-not-done" aria-hidden="true">#</a>7. What is still not done</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Public testnet / mainnet deployment</td>
+<td>Needs funded keys and a multisig (operator)</td>
+</tr>
+<tr>
+<td>Third-party audit, bug bounty</td>
+<td>External</td>
+</tr>
+<tr>
+<td>30+ days of monitored uptime</td>
+<td>Needs a running deployment</td>
+</tr>
+<tr>
+<td><code>docker compose</code> run and CI run of these changes</td>
+<td>No Docker daemon here; nothing pushed</td>
+</tr>
+<tr>
+<td>DNS over QUIC</td>
+<td>Not implemented</td>
+</tr>
+<tr>
+<td>Proof-verified dashboard reads (G-05)</td>
+<td>Dashboard still trusts its RPC</td>
+</tr>
+<tr>
+<td>Signed images, SBOM</td>
+<td>Not implemented</td>
+</tr>
+<tr>
+<td>Distributed random-name floods</td>
+<td>Cost 1 RPC per unique name; limits are per client</td>
+</tr>
+</tbody></table></div>
+
+</section>
+</main>
+</div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-# Security review: SecureDNSRegistry
+# Security review: v3 contracts and resolver
 
 > **What this is:** a self-review by the author, backed by automated tooling. It is **not** a
 > third-party audit. Every claim below can be reproduced with the commands at the end.
@@ -7,175 +7,125 @@
 
 | Item | Value |
 |---|---|
-| Contract | `src/SecureDNSRegistry.sol` (single contract; OpenZeppelin v5.7.0 dependencies treated as trusted) |
-| Compiler | solc 0.8.24, optimizer 200 runs, EVM `cancun` |
-| Tooling | Foundry 1.10.1 · Slither 0.11.6 · Halmos 0.3.3 |
-| Out of scope | Off-chain resolver and dashboard (covered in [THREAT_MODEL.md](THREAT_MODEL.md) and the README), OpenZeppelin internals |
+| Contracts | `src/v3/BdnsRegistry.sol`, `src/v3/BdnsRegistrar.sol`, `script/DeployV3.s.sol` (OpenZeppelin 5.7: ERC721, Ownable2Step, EIP712, Nonces, ReentrancyGuard, SafeCast, TimelockController treated as trusted) |
+| Resolver | `resolver/src/bdns_resolver/` (proof verification, header quorum, DNSSEC signer, cookies, transports) |
+| Reference | `src/SecureDNSRegistry.sol` (v2): unchanged; its 52 tests, 10 Halmos checks and 100% coverage still pass |
+| Toolchain | solc 0.8.24 (cancun, 200 runs) · Foundry 1.10.1 · Slither 0.11.6 · Halmos 0.3.3 · Python 3.14 · Node 24 |
 
-## Verification summary
+## Verification summary (local runs)
 
 | Layer | Result |
 |---|---|
-| Unit + exploit tests | 51 tests pass (`test/SecureDNSRegistry.t.sol`, `test/Exploits.t.sol`) |
-| Fuzz | 3 fuzz tests, 5,000 runs each in the CI profile (incl. expiry arithmetic over the top of the `uint64` range) |
-| Stateful invariants | 5 invariants, 6 actors × 16 names, CI profile 1,000 runs × 128 calls = 128,000 handler calls, 0 violations |
-| Symbolic (Halmos) | 10 `check_*` properties pass over symbolic callers, times, salts, amounts; 8 also over **symbolic storage** (domain owner/expiry/deposit, `totalActiveDeposits`, `forfeitedWei`, forced ETH) |
-| Coverage | 100% lines (142/142), statements (191/191), branches (25/25), functions (28/28) |
-| Slither | 0 unsuppressed findings at `--fail-low`. 12 suppressed findings, all triaged below |
-| forge lint | 0 warnings at `--deny warnings` |
-
-### Do the tests catch real bugs? (mutation check)
-
-Each mutant below was injected by hand, run, and reverted. Every mutant was caught:
-
-| Mutant | Caught by |
-|---|---|
-| Drop the `NameTaken` guard (register over an active domain) | invariant `A_noUnauthorisedStateChange`; Halmos `check_noReRegistrationWhileOwned` |
-| `register` ignores the grace period (`_isActive` instead of `_isOwned`) | Halmos `check_noReRegistrationWhileOwned` (symbolic owner and expiry) |
-| `release` forgets `totalActiveDeposits -= refund` | invariants `B_solvency` (exact form), `C_depositBookkeeping`; Halmos `check_releaseIffOwnerWithinGrace` (symbolic accounting) |
-| `updateWithSig` does not consume the nonce (replay) | invariants `A_noUnauthorisedStateChange`, `A_stateMatchesModel` |
-| `_requireOwner` drops the `owner == caller` check | Halmos `check_nonOwnerCannotUpdate`, `check_nonOwnerCannotTransfer`, `check_releaseIffOwnerWithinGrace` (all over symbolic storage) |
-| Commitment no longer binds `msg.sender` | Halmos `check_commitmentBindsSender` (counterexample: `frontRunner = 0xa11ce`) |
+| Unit + scenario tests | v3: 34 registry, 22 registrar, 3 deploy/timelock; v2: 51 |
+| Fuzz | 5,000 runs per fuzz test (CI profile) |
+| Stateful invariants | v3: 6 actors, 8 labels + 8 subnames, 1,000 × 128 = 128,000 calls, 0 violations; v2: 128,000 calls, 0 violations |
+| Symbolic (Halmos) | v3 12/12 (11 over symbolic storage or symbolic inputs at every layer); v2 10/10 |
+| Coverage | registrar 100% lines / 96.6% branches; registry 99.3% / 92.1% (uncovered: the unreachable `return false` after the depth-bounded loop, and its branch twins) |
+| Slither | 0 unsuppressed findings at `--fail-low` |
+| forge lint / fmt | 0 warnings at `--deny warnings`; formatted |
+| Mutation | 22/22 hand-written mutants killed (`scripts/mutation_check.py`) |
+| Resolver | 158 pytest (95% branch coverage), Bandit 0 |
 
 ## Properties
 
-### Stateful invariants (`test/invariant/`)
+### Stateful invariants (`test/v3/invariant/`)
 
-A multi-actor handler (6 actors with keys, 16 names) drives every entry point, both honestly
-and adversarially:
-
-- commit and reveal, including a front-runner reusing a victim's salt
-- warps past expiry, reclaiming expired names, sweeping
-- update, transfer, EIP-712 `updateWithSig` and verbatim replay of an accepted signature
-- release
-- pause and unpause, by admin and by non-admins
-- deposit changes
-- `withdrawForfeited`, including over-asks and non-admin callers
-- `selfdestruct` forced ETH
-
-The handler keeps a ghost model of what the registry should contain. Any call that succeeds
-although the pre-state did not authorise it records a violation.
+The handler drives buy, renew, setRRset, setSubname (create/replace/remove), transfer, release,
+withdraw and time warps, honestly and adversarially, and predicts every outcome from a ghost
+model.
 
 | ID | Property |
 |---|---|
-| A1 | No unauthorised state change: owner, expiry, pause, admin role, commitment binding and signature nonce are all respected |
-| A2 | On-chain storage equals the ghost model for every name (owner, expiry, deposit, record) |
-| B | `balance >= totalActiveDeposits + forfeitedWei`, and exactly `== owed + force-sent ETH` |
-| C1 | `totalActiveDeposits` equals the sum of deposits of all stored domains (active, or expired but not yet swept or reclaimed); `forfeitedWei` matches the model |
-| C2 | No actor ever completes more than 5 registrations in any rolling 1-hour window |
+| V1 | Every call's outcome matches the model: no unauthorised success **and** no authorised failure |
+| V2 | For every name and subname: `isLive`, `controllable`, owner, generation and A records equal the model |
+| V3 | Registrar balance == revenue paid − withdrawals (exact); the registry holds no ETH |
+| V4 | Sum of ERC-721 balances == number of existing names |
+| V5 | A live subname always has a live parent of the generation it was created under |
 
-### Symbolic checks (`test/halmos/`)
+### Symbolic checks (`test/v3/halmos/`)
 
-| Check | Property (holds for all symbolic inputs in the stated bounds) |
+| Check | Property |
 |---|---|
-`_symbolicState` overwrites the domain's storage (`_domains` slot 5: owner, `expiresAt`,
-deposit) and the accounting slots (10: `totalActiveDeposits`, 11: `forfeitedWei`) with
-symbolic values, plus a symbolic forced-ETH balance, constrained only by the accounting
-invariants (`deposit <= totalActiveDeposits`, `balance == active + forfeited + forced`).
-Checks marked **(S)** therefore hold for every such state, not just the one `setUp()` built.
-The slot numbers are pinned by the forge test `test_StorageLayoutPinned`.
+| `check_nonOwnerCannotSetRRset` | For a symbolic owner, expiry and time, nobody else changes records |
+| `check_nonOwnerCannotSetSubname` | Nobody but the parent's owner creates or replaces a subname (parent authority) |
+| `check_nonOwnerCannotTransferOrRelease` | Nobody else transfers or releases (assumes `msg.sender != 0`, see below) |
+| `check_reRegistrationOnlyAfterGrace` | The registrar hook succeeds **iff** `t > expiresAt + GRACE` |
+| `check_orphanedSubnameIsDead` | For any generations that differ, the subname is neither live nor controllable, and its owner cannot write |
+| `check_subnameFollowsParent` | With matching generations, subname liveness/control equals the parent's, for any expiry and time |
+| `check_rrtypeFilter` | For all 65,536 types: accepted iff not in the forbidden set |
+| `check_commitmentBindsSender` | No other address can use a commitment |
+| `check_premiumBounded` | Premium ≤ startPremium; 0 while owned and after 21 days |
+| `check_priceChangesBounded` | `setPrices` succeeds iff admin, cooldown passed, every price non-zero and within 2x |
+| `check_pauseIsBounded` | A pause ends within 14 days |
+| `check_onlyAdminWithdraws` | Nobody else moves registrar funds |
 
-| Check | Property (holds for all symbolic inputs in the stated bounds) |
-|---|---|
-| `check_nonOwnerCannotUpdate` (S) | Any caller other than the (symbolic) owner cannot update, at any time |
-| `check_nonOwnerCannotTransfer` (S) | Same for transfer, to any destination |
-| `check_releaseIffOwnerWithinGrace` (S) | `release` succeeds **iff** caller is the owner and `t <= expiresAt + GRACE_PERIOD`; refund equals the stored deposit; active pool shrinks by exactly that; contract stays solvent |
-| `check_ownerCanRenewWithinGrace` (S) | Liveness: the owner can renew at any time up to `expiresAt + GRACE_PERIOD`, after which the name resolves |
-| `check_noReRegistrationWhileOwned` (S) | No caller (including the owner) can re-register an active or in-grace name, for any salt and reveal time; the revert is exactly `NameTaken` |
-| `check_lapsedNameReclaimForfeitsExactDeposit` (S) | Past grace, a reveal reclaims the name, moves exactly the old deposit to `forfeitedWei`, and keeps `balance == active + forfeited + forced` |
-| `check_commitmentBindsSender` | No other address can use a commitment, whatever salt they observed |
-| `check_withdrawBoundedByForfeited` (S) | `withdrawForfeited(amount)` succeeds iff `amount <= forfeitedWei`; the active pool and forced ETH are untouched |
-| `check_unsolicitedEthRejected` | Plain ETH of any amount from any sender reverts |
-| `check_onlyAdminPauses_releaseAlwaysOpen` | Only the admin can pause; `release` still works while paused |
+## What the verification found (and what was done)
 
-## Findings fixed
-
-| ID | Severity | Finding | Fix |
+| # | Found by | Finding | Resolution |
 |---|---|---|---|
-| F-1 | High | v1.0: the off-chain server signed every transaction, so the server owned every domain on-chain | Removed. Users sign their own transactions; EIP-712 lets a relayer submit owner-signed updates |
-| F-2 | High | v1.0: registration could be front-run (no commit-reveal); the gas-price guard did not prevent it | Commit-reveal bound to `(nameHash, msg.sender, salt)` with a 60 s to 24 h window |
-| F-3 | Medium | v1.0: forfeited and stray ETH locked forever | `receive`/`fallback` revert; `forfeitedWei` tracked; admin withdrawal bounded by it |
-| F-4 | Medium | v1.0: expired names could not be re-registered until swept | Reclaim on register; old deposit forfeited |
-| F-5 | Medium | v1.0: anyone could emit `SuspiciousActivity` (forged alerts) | Function removed |
-| F-6 | Low | v1.0: names not normalised (`EXAMPLE.dns` ≠ `example.dns`) | Only canonical lowercase LDH names accepted |
-| F-7 | Low | v1.0: fixed-hour rate window allowed 2× bursts at the boundary | Exact sliding window (ring buffer) |
-| F-8 | Low | v1.0: refund event emitted after the external call | CEI ordering + `nonReentrant` |
-| F-9 | Informational | v1.0: `string indexed` events made names unreadable off-chain | Plaintext `name` plus indexed `nameHash` |
-| F-10 | Gas | Slither `costly-loop`: `sweepExpired` wrote two storage counters per iteration | Summed in memory, written once per batch |
+| 1 | Halmos counterexample | `transferFrom` by `msg.sender == address(0)` passes OpenZeppelin's authorisation (it skips the check for a zero `auth`) | Unreachable on a real chain; assumption made explicit in the check, as in v2 |
+| 2 | Halmos counterexample | Naive spec "premium never increases" is false: it jumps from 0 to its maximum at release | Spec corrected; this is the intended design |
+| 3 | Halmos timeout | Premium monotonicity is nonlinear (symbolic shift × symbolic remainder) | Proved bounds symbolically; monotonicity fuzzed (5,000 runs) instead |
+| 4 | Mutation testing | Resolver mutants R2 (generation check), R3 (TLD binding), R4 (inconsistent lookup) survived the suite | Added `test_registry_fakechain.py`: real proofs over hand-crafted storage; all killed |
+| 5 | Mutation harness | The first harness ran WSL's bash and reported every mutant as "survived" | Harness now fails loudly unless tests actually ran |
+| 6 | Anvil e2e | Forged-RPC test patterns did not apply (leading zeros stripped), so it passed vacuously | The tamper proxy now counts rewrites; each forgery must change a reply |
+| 7 | Wallet e2e | The dashboard sent transactions without simulating: reverts were mined (gas wasted) and unexplained | Simulate first; decoded custom-error names shown |
+| 8 | Design review | Behind the DoH proxy every client shared one rate-limit bucket; `X-Forwarded-For` would be spoofable | `--doh-trusted-proxy`; header honoured only from configured proxies |
+| 9 | Design review | Gateway delegation (G-23) impossible: the registry TLD is one label | `--registry-tld` mapping with mapped cache invalidation |
+| 10 | Deployer run | Demo name `v6` violated the new 3-character minimum; a TXT seed had a wrong length prefix | Renamed to `ipv6`; encodings checked against dnspython |
+| 11 | Reviewer question | A provider one block behind returned `null` for the newest block and was counted as tampering: spurious SERVFAIL with `latest` and a quorum | The quorum now uses the newest block `k` providers have reached; "not there yet" is not disagreement |
+| 12 | Reviewer question | The first provider was a single point of failure: headers were anchored to it and proofs came only from it | Any `k` matching providers form the quorum; headers and proofs fail over; a liar in first position is outvoted |
+| 13 | Reviewer question | Reorganisations were not detected: answers from an abandoned block stayed cached for the TTL and could be served stale for up to a day in an outage | The poller tracks the last scanned block's hash and flushes the whole cache when it leaves the chain; tested with a real reorganisation on Anvil |
+| 14 | Reviewer question | The coalescing benefit was quoted as two different multipliers, neither measured against a baseline | The baseline is now measured (402 RPC calls without single-flight, 3 with) and the reports state the counts |
 
-## Triaged static-analysis findings
+## Triaged static-analysis findings (v3)
 
-All suppressions are per call site (`// slither-disable-next-line <detector>`). No detector
-is disabled globally in Slither, so any new finding fails CI.
+All suppressions are per call site; no detector is disabled globally.
 
-### Timestamp
-
-Slither `timestamp` (Low) ×9: `commit`, `register`, `updateWithSig`, `sweepExpired`,
-`resolve`, `_isActive`, `_isOwned`, `_requireOwner`, `_consumeRateSlot`. It is the same issue
-as forge lint `block-timestamp`.
-
-**Accepted.** The protocol's time-based rules cannot be implemented without the timestamp:
-leases, the reveal window, signature deadlines and the rate window. Validators can only skew
-`block.timestamp` by a few seconds; it must increase monotonically and stay close to wall-clock
-time to be accepted. That skew is small next to every threshold:
-
-| Threshold | Value | Worst case of a few seconds of skew |
+| Detector | Location | Reason |
 |---|---|---|
-| Minimum reveal delay | 60 s | Reveal lands a few seconds early. Commit-reveal security comes from binding `msg.sender`, not from the delay |
-| Reveal window | 24 h | Negligible |
-| Lease | ≥ 1 h | A name expires or becomes reclaimable a few seconds early or late |
-| Rate window | 1 h | A few seconds of slack on a 5/hour limit |
-| Signature deadline | caller-chosen | Signer picks the margin |
-
-forge lint's duplicate `block-timestamp` check is excluded in `foundry.toml` because Slither
-enforces the same rule per call site in CI.
-
-### Other suppressions
-
-| Detector | Count | Location | Reason |
-|---|---|---|---|
-| `low-level-calls` (Informational) | 2 | `release`, `withdrawForfeited` | `call{value:}` is the recommended way to send ETH (`transfer`'s 2300 gas stipend breaks contract wallets). Return value is checked; CEI + `nonReentrant` applied; covered by reentrancy exploit tests |
-| `costly-loop` (Informational) | 1 | `delete _domains[nameHash]` in `sweepExpired` | Freeing storage is the purpose of sweeping. The batch is capped at `MAX_SWEEP_BATCH = 50` |
-| forge lint `require-revert-in-loop` | 1 | `_validateName` | Fail fast on the first invalid character. Gas is bounded by `MAX_NAME_LENGTH = 253` |
+| `timestamp` | lease, grace, commitment-age, pause, price-cooldown comparisons | The protocol's rules are time-based; validator skew of seconds is negligible next to every threshold (≥ 60 s) |
+| `weak-prng` | `premium`: `elapsed % 1 days` | Interpolation within a day, not randomness |
+| `incorrect-equality` | `_refund`: `amount == 0` | Plain early return |
+| `low-level-calls`, `arbitrary-send-eth` | `_refund`, `withdraw` | `call{value:}` is the recommended ETH transfer; refund goes to the caller, withdraw is owner-only; `nonReentrant` |
+| forge lint `unsafe-oz-erc721-mint` | `register`, `setSubname` | `_mint` deliberately: no receiver callback, so no reentrancy; contracts may own names |
+| forge lint `reentrancy-events` | registrar events after registry calls | The registry is the immutable, trusted counterpart |
+| forge lint `require-revert-in-loop` | label/framing validation, price bounds | Fail fast on bad input; loops bounded (≤ 63, ≤ 512, 3) |
 
 ## Trust assumptions and known limitations
 
-- **Admin (`Ownable2Step`)** can pause new writes, set the deposit for future registrations,
-  and withdraw only forfeited deposits. The admin cannot touch active deposits, change records
-  or seize names. `renounceOwnership` is disabled so `forfeitedWei` can never be stranded.
-- **Name rules are simplified LDH.** There is no IDNA/punycode handling and the 63-byte label
-  limit is not enforced. Records are length-checked only; the M4 resolver validates IP format.
-- **Grace period is fixed** at 7 days (`GRACE_PERIOD`); during it the name does not resolve
-  but cannot be taken by anyone else.
-- **Contract owners that reject ETH** cannot `release`. Their deposit is forfeited at expiry.
-- **Sybil resistance is economic.** The per-address rate limit can be bypassed with many
-  addresses; a flood costs `N × registrationDeposit`.
-- **`msg.sender == address(0)`** would register a domain whose owner reads as "unregistered".
-  This is unreachable on a real chain (no key for the zero address) and is excluded by
-  assumption in the Halmos checks.
+- **Admin** (intended: timelock + multisig) can, after the delay, pause new registrations
+  (≤ 14 days, cooldown 7 days), move prices within 2x per 30 days, replace the registrar, and
+  withdraw revenue. It cannot touch names, records, renewals, transfers or releases.
+- **Header trust** in the resolver: proofs are checked against a header that is trusted, voted
+  by `k` providers, or verified by a light client, depending on configuration.
+- **Label rules** are LDH plus the IDNA hyphen rule; full IDNA2008/UTS-46 validation of
+  U-labels happens off-chain (none in this repository).
+- **No third-party audit, no formal specification of the whole system.**
 
 ## Limits of this verification
 
-- Halmos checks are **bounded**. The (S) checks make one name's domain and the accounting
-  slots symbolic, so they cover every state that satisfies the stated invariant
-  preconditions for that name. They do not cover arbitrary states of other names, the
-  record string (concrete), the rate-limit or commitment maps, or multi-transaction
-  sequences (that is the invariant fuzzer's job). The preconditions are assumptions, not
-  something Halmos proves reachable.
-- Invariant fuzzing explores random sequences over 6 actors and 16 names. It finds bugs
-  reachable in that space and gives no guarantee outside it.
-- No formal specification of the full contract exists, and no third-party audit has been
-  done.
+- Halmos checks cover one 2LD and one subname with symbolic storage; other names, the
+  rate-limit and commitment maps, and multi-transaction sequences are the fuzzer's job.
+- The invariant fuzzer explores 6 actors and 16 names; no guarantee outside that space.
+- Mutation testing uses 22 hand-chosen mutants, written by the author of the code after the
+  tests existed; three were killed only by tests added afterwards. That shows the suite
+  catches these defects, not that it is adequate. No tool-generated mutant set has been run.
+- The Merkle-Patricia verifier is tested against a reference trie by the same author, hand-made
+  malformed proofs and real proofs from Anvil; not against the Ethereum test vectors or proofs
+  from geth, reth or other clients.
+- The resolver's DNS parser relies on dnspython; random and bit-flip packets are tested, but no
+  coverage-guided fuzzing has been done.
 
 ## Reproduce
 
 ```bash
 git submodule update --init --recursive
 forge build && forge lint --deny warnings && forge fmt --check
-forge test --profile ci -vv                              # unit, exploit, fuzz, invariants
+forge test --profile ci -vv
 forge coverage --no-match-coverage "(test|script)/"
-pip install slither-analyzer==0.11.6 halmos==0.3.3
 slither . --config-file slither.config.json --fail-low
-slither . --config-file slither.config.json --show-ignored-findings   # see the 11 triaged
-halmos --contract SecureDNSRegistryHalmosTest
+halmos --contract BdnsV3HalmosTest && halmos --contract SecureDNSRegistryHalmosTest
+cd resolver && pip install -e ".[dev]" && REQUIRE_ANVIL=1 pytest --cov && cd ..
+python scripts/mutation_check.py
 ```

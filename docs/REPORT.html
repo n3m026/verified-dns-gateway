@@ -1,0 +1,2071 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verified-dns-gateway: assessment, gap analysis and research paper</title>
+<style>
+:root{--bg:#fbfaf8;--fg:#1d1d1f;--muted:#5f6368;--line:#e3e1dc;--card:#ffffff;--code:#f3f1ec;--accent:#2b5fb4;
+--crit:#b3261e;--high:#c25e00;--med:#8a6d00;--low:#3c6e47;--side:#f4f2ee}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#e8e6e3;--muted:#a3a3a8;--line:#2e2e33;--card:#1b1b1e;--code:#232327;
+--accent:#8ab4f8;--crit:#f28b82;--high:#fbbc6a;--med:#e6c65c;--low:#81c995;--side:#18181b}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;padding:24px 18px;background:var(--side);border-right:1px solid var(--line);font-size:13.5px}
+aside .brand{font-weight:700;font-size:15px;margin-bottom:4px}
+aside .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+.nav-part{margin-bottom:18px}
+.nav-title{display:block;font-weight:600;color:var(--fg);text-decoration:none;margin-bottom:6px}
+aside ul{list-style:none;margin:0;padding:0 0 0 8px;border-left:2px solid var(--line)}
+aside li a{display:block;padding:3px 8px;color:var(--muted);text-decoration:none;border-radius:4px}
+aside li a:hover{color:var(--fg);background:var(--code)}
+main{padding:40px 56px 96px;max-width:1080px}
+.cover{padding:8px 0 28px;border-bottom:1px solid var(--line);margin-bottom:32px}
+.cover h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+.cover p{color:var(--muted);margin:4px 0}
+.part-label{display:inline-block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600;margin-bottom:4px}
+h2{font-size:28px;line-height:1.25;margin:8px 0 16px}
+h3{font-size:22px;margin:44px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+h4{font-size:18px;margin:30px 0 10px}
+h5{font-size:16px;margin:24px 0 8px}
+h2,h3,h4,h5{position:relative}
+.anchor{position:absolute;left:-1.1em;color:var(--muted);text-decoration:none;opacity:0;font-weight:400}
+h2:hover .anchor,h3:hover .anchor,h4:hover .anchor,h5:hover .anchor{opacity:.6}
+a{color:var(--accent)}
+p,li{max-width:78ch}
+code{font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto}
+pre code{background:none;padding:0;font-size:13px}
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--code);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+blockquote.note{margin:16px 0;padding:12px 16px;border-left:4px solid var(--accent);background:var(--card);border-radius:0 8px 8px 0}
+blockquote.note p{margin:4px 0}
+.sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor;vertical-align:middle;margin-left:6px;white-space:nowrap}
+.sev-critical{color:var(--crit)}.sev-high{color:var(--high)}.sev-medium{color:var(--med)}.sev-low{color:var(--low)}
+hr{border:none;border-top:1px solid var(--line);margin:32px 0}
+hr.part-break{border-top:3px double var(--line);margin:72px 0 40px}
+@media (max-width:900px){.layout{display:block}aside{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}main{padding:24px 20px 64px}}
+@media print{aside{display:none}.layout{display:block}main{max-width:none;padding:0}h3{break-after:avoid}pre,.table-wrap{break-inside:avoid}.anchor{display:none}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside aria-label="Contents">
+<div class="brand">verified-dns-gateway</div>
+<div class="sub">Combined report · generated from docs/*.md</div>
+<div class="nav-part"><a class="nav-title" href="#gap-part">Part I: Maturity assessment, gaps and roadmap</a><ul><li><a href="#gap-0-status-after-the-level-4-work-2026-12-03">0. Status after the level-4 work (2026-12-03)</a></li><li><a href="#gap-1-executive-summary-v2-snapshot-before-the-level-4-work">1. Executive summary (v2 snapshot, before the level-4 work)</a></li><li><a href="#gap-2-what-the-system-is">2. What the system is</a></li><li><a href="#gap-3-maturity-level">3. Maturity level</a></li><li><a href="#gap-4-gap-register">4. Gap register</a></li><li><a href="#gap-5-comparison-with-existing-products">5. Comparison with existing products</a></li><li><a href="#gap-6-roadmap-how-to-move-up-the-levels">6. Roadmap: how to move up the levels</a></li><li><a href="#gap-7-prioritized-top-10">7. Prioritized top 10</a></li></ul></div><div class="nav-part"><a class="nav-title" href="#paper-part">Part II: Research paper</a><ul><li><a href="#paper-abstract">Abstract</a></li><li><a href="#paper-1-introduction">1. Introduction</a></li><li><a href="#paper-2-background">2. Background</a></li><li><a href="#paper-3-threat-model-and-goals">3. Threat model and goals</a></li><li><a href="#paper-4-design">4. Design</a></li><li><a href="#paper-5-implementation">5. Implementation</a></li><li><a href="#paper-6-evaluation">6. Evaluation</a></li><li><a href="#paper-7-security-analysis">7. Security analysis</a></li><li><a href="#paper-8-threats-to-validity">8. Threats to validity</a></li><li><a href="#paper-9-related-work">9. Related work</a></li><li><a href="#paper-10-limitations-and-future-work">10. Limitations and future work</a></li><li><a href="#paper-11-conclusion">11. Conclusion</a></li><li><a href="#paper-references">References</a></li><li><a href="#paper-appendix-a-reproducing">Appendix A: Reproducing</a></li><li><a href="#paper-appendix-b-slot-derivation-used-by-the-resolver">Appendix B: Slot derivation used by the resolver</a></li></ul></div>
+</aside>
+<main>
+<header class="cover">
+<h1>verified-dns-gateway: assessment, gap analysis and research paper</h1>
+<p>Part I rates the project's maturity, lists 26 gaps with evidence and fixes, compares it with ENS, Handshake, Namecoin, Unstoppable Domains and DNS + DNSSEC, and gives a phased roadmap.</p>
+<p>Part II presents the same system as a research paper: research questions, threat model, design, measured results, planned experiments and related work.</p>
+<p>Sources: <code>docs/GAP_ANALYSIS_AND_ROADMAP.md</code>, <code>docs/RESEARCH_PAPER.md</code> (assessed at commit <code>5c19991</code>).</p>
+</header>
+<section class="part" id="gap-part">
+<div class="part-label">Part I: Maturity assessment, gaps and roadmap</div>
+<h2 id="gap-maturity-assessment-gap-analysis-and-roadmap"><a class="anchor" href="#gap-maturity-assessment-gap-analysis-and-roadmap" aria-hidden="true">#</a>Maturity assessment, gap analysis and roadmap</h2>
+<blockquote class="note">
+<p>Scope: sections 1-7 assess the repository <strong>as it was at commit <code>5c19991</code></strong> (v2), and are
+kept unchanged as the &quot;before&quot; snapshot. Section 0 records what the level-4 work changed,
+with evidence from local runs (Foundry 1.10.1, Python 3.14, Node 24 on Windows; Docker was not
+available, so compose itself was not run). Effort figures are estimates for one engineer.</p>
+</blockquote>
+<hr>
+<h3 id="gap-0-status-after-the-level-4-work-2026-12-03"><a class="anchor" href="#gap-0-status-after-the-level-4-work-2026-12-03" aria-hidden="true">#</a>0. Status after the level-4 work (2026-12-03)</h3>
+<h4 id="gap-0-1-verdict"><a class="anchor" href="#gap-0-1-verdict" aria-hidden="true">#</a>0.1 Verdict</h4>
+<p><strong>Maturity level: L2, unchanged (upper end of L2, as before the work).</strong> The levels in §3.1
+are reached by real-world maturity: public deployment, users, external review and operations.
+None of those happened, so the level did not move. Every claim here comes from local runs, and
+most of the v3 code has not been reviewed by anyone other than its author.</p>
+<p>What did change is <strong>capability</strong>: the per-dimension scores in §0.3 went up, and every
+code-level roadmap item through Phase 4 is implemented and tested locally, except
+DNS-over-QUIC, proof-verified dashboard reads, and signed images with an SBOM. Having that code
+does not make the project L3 or L4. Reaching them needs, in order:</p>
+<ol>
+<li><strong>L3:</strong> a public testnet deployment through <code>script/DeployV3.s.sol</code> with a multisig behind
+the timelock, and the resolver running publicly against independent providers
+(<code>--quorum</code>) or Helios, used by people other than the author, for weeks;</li>
+<li><strong>L4:</strong> a third-party audit and bug bounty, mainnet or L2, and months of monitored uptime
+against the SLOs in <code>docs/OPERATIONS.md</code>.</li>
+</ol>
+<p>The v3 changes have also not yet run through <code>docker compose</code> or CI.</p>
+<h4 id="gap-0-2-gap-closure"><a class="anchor" href="#gap-0-2-gap-closure" aria-hidden="true">#</a>0.2 Gap closure</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Status</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>G-01 header trust</td>
+<td><strong>Closed in code</strong> (quorum; light client by configuration)</td>
+<td><code>HeaderSource</code>; <code>test_header_quorum_detects_a_lying_provider</code> (Anvil; a liar is outvoted in any position), lag tolerance and failover tests. Assumes independent providers, which the code cannot check</td>
+</tr>
+<tr>
+<td>G-02 <code>latest</code> block</td>
+<td><strong>Closed</strong></td>
+<td><code>--block-tag safe/finalized</code>; reorganisations detected and the cache flushed (<code>test_reorg_is_detected_and_cached_answers_are_dropped</code>, on Anvil, not on a public chain)</td>
+</tr>
+<tr>
+<td>G-03 code hash</td>
+<td><strong>Closed</strong></td>
+<td><code>--expected-code-hash</code>; <code>test_code_hash_pin</code></td>
+</tr>
+<tr>
+<td>G-04 unverified logs</td>
+<td>Open (accepted)</td>
+<td>Logs only evict; freshness bound measured (bench E3)</td>
+</tr>
+<tr>
+<td>G-05 dashboard reads unverified</td>
+<td><strong>Open</strong></td>
+<td>Documented in README and threat model</td>
+</tr>
+<tr>
+<td>G-06 parent authority</td>
+<td><strong>Closed</strong></td>
+<td><code>setSubname</code> authority + generations; Halmos <code>check_nonOwnerCannotSetSubname</code>, <code>check_orphanedSubnameIsDead</code></td>
+</tr>
+<tr>
+<td>G-07 zone bound on-chain</td>
+<td><strong>Closed</strong></td>
+<td>Registry TLD + resolver TLD-node check (<code>test_2ld_must_belong_to_the_configured_tld</code>)</td>
+</tr>
+<tr>
+<td>G-08 one record</td>
+<td><strong>Closed</strong></td>
+<td>Typed RRsets, multi-record, CNAME, NS/DS delegation</td>
+</tr>
+<tr>
+<td>G-09 squatting</td>
+<td><strong>Closed</strong></td>
+<td>Rent by length, <code>renew()</code>, terms ≤ 5 years</td>
+</tr>
+<tr>
+<td>G-10 lapsed-name race</td>
+<td><strong>Closed</strong></td>
+<td>21-day decaying premium</td>
+</tr>
+<tr>
+<td>G-11 normalisation</td>
+<td><strong>Partly closed</strong></td>
+<td>63-byte labels, IDNA hyphen rule; no U-label (UTS-46) validation</td>
+</tr>
+<tr>
+<td>G-12 tokenisation</td>
+<td><strong>Closed</strong></td>
+<td>ERC-721 with operator support</td>
+</tr>
+<tr>
+<td>G-13 admin</td>
+<td><strong>Closed</strong></td>
+<td>Bounded prices/pause + timelock deploy; <code>test_TimelockOwnsEverythingAndDelaysAdminActions</code></td>
+</tr>
+<tr>
+<td>G-14 upgrade path</td>
+<td><strong>Closed</strong></td>
+<td>Registry/registrar split, <code>setRegistrar</code></td>
+</tr>
+<tr>
+<td>G-15 low contract items</td>
+<td><strong>Closed/moot</strong></td>
+<td>No refundable deposits in v3; registry holds no ETH</td>
+</tr>
+<tr>
+<td>G-16 verification scope</td>
+<td><strong>Improved</strong></td>
+<td>v3 Halmos 12/12, invariants V1-V5, mutation in CI; <strong>no external audit, no formal spec</strong></td>
+</tr>
+<tr>
+<td>G-17 DNSSEC</td>
+<td><strong>Closed</strong></td>
+<td>Online Ed25519 signing, RFC 9824 compact denial, validated in tests; proof-carrying DNS remains research</td>
+</tr>
+<tr>
+<td>G-18 transports</td>
+<td><strong>Mostly closed</strong></td>
+<td>DoT, cookies, padding, HTTP/2 DoH via proxy config; <strong>no DoQ</strong></td>
+</tr>
+<tr>
+<td>G-19 abuse</td>
+<td><strong>Closed</strong> (per client)</td>
+<td>Per-client caps/buckets on all transports, single-flight, RPC cap; distributed unique-name floods still cost 1 RPC each (bench E4)</td>
+</tr>
+<tr>
+<td>G-20 performance</td>
+<td><strong>Improved and measured</strong></td>
+<td>Pooled sessions, header reuse, LRU, single-flight; <code>bench/results/results.json</code></td>
+</tr>
+<tr>
+<td>G-21 observability</td>
+<td><strong>Closed</strong></td>
+<td><code>/metrics</code>, <code>/healthz</code>, healthcheck, alert rules, runbooks</td>
+</tr>
+<tr>
+<td>G-22 namespace collision</td>
+<td><strong>Mitigated</strong></td>
+<td>Configurable zone, <code>.alt</code> guidance, gateway mapping</td>
+</tr>
+<tr>
+<td>G-23 public reachability</td>
+<td><strong>Closed in code</strong></td>
+<td><code>--registry-tld</code> gateway mapping + DS publication runbook; needs a real domain (operator)</td>
+</tr>
+<tr>
+<td>G-24 dashboard</td>
+<td><strong>Closed</strong> except G-05</td>
+<td>Wallet e2e on Anvil, paged logs, CSP from config, localStorage commitments</td>
+</tr>
+<tr>
+<td>G-25 doc drift</td>
+<td><strong>Closed</strong></td>
+<td>All listed contradictions fixed; numbers re-measured</td>
+</tr>
+<tr>
+<td>G-26 release engineering</td>
+<td><strong>Partly</strong></td>
+<td>CHANGELOG; images still unsigned, no SBOM</td>
+</tr>
+</tbody></table></div>
+<h4 id="gap-0-3-scorecard-before-after"><a class="anchor" href="#gap-0-3-scorecard-before-after" aria-hidden="true">#</a>0.3 Scorecard, before → after</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th align="center">Before</th>
+<th align="center">After</th>
+<th>What moved it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Contract security engineering</td>
+<td align="center">4.0</td>
+<td align="center"><strong>4.5</strong></td>
+<td>Parent authority, generations, bounded admin, timelock</td>
+</tr>
+<tr>
+<td>Verification depth</td>
+<td align="center">4.0</td>
+<td align="center"><strong>4.5</strong></td>
+<td>v3 Halmos + invariants, 20-mutant check in CI, wallet e2e</td>
+</tr>
+<tr>
+<td>Supply chain and CI</td>
+<td align="center">4.0</td>
+<td align="center">4.0</td>
+<td>Unchanged (no SBOM/signing)</td>
+</tr>
+<tr>
+<td>Resolver trust model</td>
+<td align="center">2.5</td>
+<td align="center"><strong>4.0</strong></td>
+<td>Quorum, code-hash pin, block tag, chain-of-custody checks</td>
+</tr>
+<tr>
+<td>DNS protocol completeness</td>
+<td align="center">2.0</td>
+<td align="center"><strong>4.0</strong></td>
+<td>All RR types, delegation, DNSSEC, DoT, cookies, padding; no DoQ</td>
+</tr>
+<tr>
+<td>Naming-system features</td>
+<td align="center">1.5</td>
+<td align="center"><strong>4.0</strong></td>
+<td>Hierarchy, ERC-721, rent, premium, renewals</td>
+</tr>
+<tr>
+<td>Performance and scalability</td>
+<td align="center">1.0</td>
+<td align="center"><strong>2.5</strong></td>
+<td>Measured; single-flight, LRU, pooling (single Python process)</td>
+</tr>
+<tr>
+<td>Operability and observability</td>
+<td align="center">1.0</td>
+<td align="center"><strong>3.5</strong></td>
+<td>Metrics, health, alerts, runbooks (not yet run in production)</td>
+</tr>
+<tr>
+<td>Real deployment</td>
+<td align="center">1.0</td>
+<td align="center"><strong>1.5</strong></td>
+<td>Deploy script + timelock tested locally; nothing deployed</td>
+</tr>
+<tr>
+<td>Economics and governance</td>
+<td align="center">1.0</td>
+<td align="center"><strong>3.5</strong></td>
+<td>Rent, premium, timelock, bounded admin</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td align="center">3.5</td>
+<td align="center"><strong>4.5</strong></td>
+<td>Deployment, operations, security policy, measured paper</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="gap-1-executive-summary-v2-snapshot-before-the-level-4-work"><a class="anchor" href="#gap-1-executive-summary-v2-snapshot-before-the-level-4-work" aria-hidden="true">#</a>1. Executive summary (v2 snapshot, before the level-4 work)</h3>
+<p><code>verified-dns-gateway</code> is an on-chain name registry (<code>SecureDNSRegistry</code>) plus a DNS
+resolver that answers standard UDP, TCP and DoH queries from that registry. The resolver
+checks every record with EIP-1186 Merkle-Patricia proofs instead of trusting <code>eth_call</code>.</p>
+<p><strong>Overall level: an advanced research prototype (Technology Readiness Level 4, &quot;validated in
+a lab environment&quot;).</strong></p>
+<ul>
+<li><strong>Engineering rigor is well above typical portfolio work.</strong> The contract has layered
+verification: unit and exploit tests, fuzzing, stateful invariants, Halmos symbolic checks
+over symbolic storage, a Slither gate, and hand-run mutation testing. The resolver verifies
+proofs per query, and the supply chain is hardened (actions pinned by SHA, images pinned by
+digest, Trivy, non-root read-only containers).</li>
+<li><strong>Product scope and deployment are far behind real naming systems.</strong> Specifically:<ul>
+<li>it runs only on a local Anvil chain</li>
+<li>the namespace is flat</li>
+<li>each name has one A or AAAA record</li>
+<li>there is no pricing model</li>
+<li>the block header is still trusted</li>
+<li>there is no DNSSEC, no observability, no benchmarks and no deployment beyond <code>127.0.0.1</code></li>
+</ul>
+</li>
+</ul>
+<p>The most important finding: <strong>the resolver&#39;s security rests on a trusted block header.</strong>
+Until the header is anchored by a light client or a quorum, the proof machinery only protects
+against an RPC that lies inconsistently. On Anvil, which has no consensus, this cannot be
+fixed at all. A public testnet deployment is therefore the first step toward every higher
+level.</p>
+<p>The single most dangerous design gap for real use: <strong>the namespace has no parent authority.</strong>
+Anyone can register <code>login.mybank.bdns</code> even when someone else owns <code>mybank.bdns</code> (§4.2,
+G-06).</p>
+<hr>
+<h3 id="gap-2-what-the-system-is"><a class="anchor" href="#gap-2-what-the-system-is" aria-hidden="true">#</a>2. What the system is</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Implementation</th>
+<th>Size</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Registry contract</td>
+<td><code>src/SecureDNSRegistry.sol</code>, Solidity 0.8.24, OpenZeppelin 5.7</td>
+<td>430 lines</td>
+</tr>
+<tr>
+<td>Contract tests</td>
+<td>unit, exploit, invariant handler (6 actors × 16 names), Halmos</td>
+<td>~1,640 lines</td>
+</tr>
+<tr>
+<td>Resolver</td>
+<td>Python 3.12 asyncio, dnspython, aiohttp, <code>rlp</code>, <code>eth-hash</code></td>
+<td>~1,000 lines source, ~1,500 lines tests</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>Vite + React 19 + viem, no backend</td>
+<td>~900 lines</td>
+</tr>
+<tr>
+<td>Stack</td>
+<td>Docker Compose: anvil, a one-shot deployer, resolver, dashboard</td>
+<td>—</td>
+</tr>
+<tr>
+<td>CI</td>
+<td>7 jobs: forge, Slither, Halmos, resolver, dashboard, Trivy, compose smoke</td>
+<td><code>.github/workflows/ci.yml</code></td>
+</tr>
+</tbody></table></div>
+<p>How a query is answered (<code>resolver/src/bdns_resolver/registry.py:111-132</code>):</p>
+<ol>
+<li>Fetch the <code>latest</code> header (<code>stateRoot</code>, <code>timestamp</code>).</li>
+<li>Compute the four storage slots of <code>_domains[keccak(name)]</code>: the slot packing owner and
+expiry, the record slot, and two data slots.</li>
+<li>Call <code>eth_getProof</code> at that block number.</li>
+<li>Verify the account proof against <code>stateRoot</code> and each storage proof against the proven
+<code>storageRoot</code> (<code>proof.py</code>).</li>
+<li>Decode the record and answer A, AAAA, NODATA, NXDOMAIN or SERVFAIL.</li>
+</ol>
+<p>Answers are cached with <code>TTL = min(max_cache_ttl, expiresAt − block.timestamp)</code>, and a log
+poller evicts cache entries when the registry emits events.</p>
+<hr>
+<h3 id="gap-3-maturity-level"><a class="anchor" href="#gap-3-maturity-level" aria-hidden="true">#</a>3. Maturity level</h3>
+<h4 id="gap-3-1-maturity-ladder-used-here"><a class="anchor" href="#gap-3-1-maturity-ladder-used-here" aria-hidden="true">#</a>3.1 Maturity ladder used here</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Name</th>
+<th>Meaning</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L1</td>
+<td>Prototype</td>
+<td>Works on the author&#39;s machine</td>
+<td>Most hackathon blockchain-DNS projects</td>
+</tr>
+<tr>
+<td><strong>L2</strong></td>
+<td><strong>Verified lab prototype</strong></td>
+<td>Reproducible, CI-gated, security-tested, local only</td>
+<td><strong>This repo (upper end of L2)</strong></td>
+</tr>
+<tr>
+<td>L3</td>
+<td>Public pilot</td>
+<td>Public testnet or L2, trust anchor in place, observable, benchmarked, external users</td>
+<td>Early ENS testnets, Handshake testnet</td>
+</tr>
+<tr>
+<td>L4</td>
+<td>Production service</td>
+<td>Mainnet or L2, third-party audit, governance, SLOs, standard protocol coverage, incident response</td>
+<td>Unstoppable Domains, a DNS provider</td>
+</tr>
+<tr>
+<td>L5</td>
+<td>Ecosystem standard</td>
+<td>Multiple implementations, standards documents, wallet and browser integrations, decentralized governance</td>
+<td>ENS, ICANN DNS + DNSSEC; Handshake partially</td>
+</tr>
+</tbody></table></div>
+<h4 id="gap-3-2-scorecard-0-absent-5-production-grade"><a class="anchor" href="#gap-3-2-scorecard-0-absent-5-production-grade" aria-hidden="true">#</a>3.2 Scorecard (0 = absent, 5 = production-grade)</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th align="center">Score</th>
+<th>Evidence</th>
+<th>Main gap</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Contract security engineering</td>
+<td align="center"><strong>4.0</strong></td>
+<td>CEI + <code>nonReentrant</code>, bounded admin, commit-reveal, EIP-712 with nonces, SafeCast</td>
+<td>Centralized admin; no audit</td>
+</tr>
+<tr>
+<td>Verification depth</td>
+<td align="center"><strong>4.0</strong></td>
+<td>100% coverage, 128k invariant calls, 10 Halmos checks (8 over symbolic storage), mutation testing</td>
+<td>No full-state formal spec; Halmos covers one name</td>
+</tr>
+<tr>
+<td>Supply chain and CI</td>
+<td align="center"><strong>4.0</strong></td>
+<td>SHA-pinned actions, digest-pinned images, Trivy gates, <code>npm audit</code>, ABI-drift test</td>
+<td>Images not bit-reproducible; no SBOM or signing</td>
+</tr>
+<tr>
+<td>Resolver trust model</td>
+<td align="center"><strong>2.5</strong></td>
+<td>EIP-1186 proofs, fail-closed, forged-RPC tests</td>
+<td>Header trusted (G-01); <code>latest</code> block (G-02); logs unverified (G-04)</td>
+</tr>
+<tr>
+<td>DNS protocol completeness</td>
+<td align="center"><strong>2.0</strong></td>
+<td>UDP, RFC 7766 TCP, RFC 8484 DoH, EDNS sizing, RRL, serve-stale</td>
+<td>No DNSSEC, DoT, DoQ, HTTP/2, cookies or padding; only A and AAAA</td>
+</tr>
+<tr>
+<td>Naming-system features</td>
+<td align="center"><strong>1.5</strong></td>
+<td>Leases, grace period, transfers, gasless updates</td>
+<td>Flat namespace, one record, no NFT, no pricing, no auctions, no IDNA</td>
+</tr>
+<tr>
+<td>Performance and scalability</td>
+<td align="center"><strong>1.0</strong></td>
+<td>Bounded queues and caches</td>
+<td>Never benchmarked; new HTTP session per RPC; FIFO cache</td>
+</tr>
+<tr>
+<td>Operability and observability</td>
+<td align="center"><strong>1.0</strong></td>
+<td>Log warnings</td>
+<td>No metrics, health endpoint, structured logs or resolver healthcheck</td>
+</tr>
+<tr>
+<td>Real deployment</td>
+<td align="center"><strong>1.0</strong></td>
+<td>Compose on <code>127.0.0.1</code> with Anvil</td>
+<td>No testnet or mainnet, TLS, or key management</td>
+</tr>
+<tr>
+<td>Economics and governance</td>
+<td align="center"><strong>1.0</strong></td>
+<td>Refundable deposit, <code>Ownable2Step</code></td>
+<td>Squatting nearly free; single-key admin; no timelock</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td align="center"><strong>3.5</strong></td>
+<td>README, ARCHITECTURE, THREAT_MODEL, SECURITY_AUDIT, all honest about limits</td>
+<td>Several stale or contradictory statements (G-25)</td>
+</tr>
+</tbody></table></div>
+<p><strong>Reading the scorecard:</strong> the parts that were built were built to a high standard. What is
+missing is breadth (features), reality (a real chain, real users, real load) and the trust
+anchor.</p>
+<h4 id="gap-3-3-strengths-worth-keeping-as-is"><a class="anchor" href="#gap-3-3-strengths-worth-keeping-as-is" aria-hidden="true">#</a>3.3 Strengths worth keeping as-is</h4>
+<ul>
+<li><strong>Fail-closed resolver semantics.</strong> Proof failures always return SERVFAIL. They are never
+served stale and never forwarded upstream (<code>core.py:178-192</code>).</li>
+<li><strong>TTLs bounded by the lease.</strong> A cached answer can never outlive the on-chain lease
+(<code>cache.py:55-56</code>).</li>
+<li><strong>RFC 8767 serve-stale applies only to proof-verified positive answers still inside their
+lease.</strong> It is applied carefully.</li>
+<li><strong>Every threat-model mitigation names the test that backs it</strong>, and the docs say plainly
+what is a self-review.</li>
+<li><strong>Commit-reveal parameters (60 s to 24 h) match ENS&#39;s <code>ETHRegistrarController</code></strong>, which
+is a defensible choice that has been proven in production.</li>
+</ul>
+<hr>
+<h3 id="gap-4-gap-register"><a class="anchor" href="#gap-4-gap-register" aria-hidden="true">#</a>4. Gap register</h3>
+<p>Severity is judged against the next maturity level (L3, public pilot), not against the
+current local-only scope:</p>
+<ul>
+<li><strong>Critical:</strong> blocks L3</li>
+<li><strong>High:</strong> must be fixed for L4</li>
+<li><strong>Medium:</strong> needed for parity with existing products</li>
+<li><strong>Low:</strong> polish</li>
+</ul>
+<h4 id="gap-4-1-trust-and-verification"><a class="anchor" href="#gap-4-1-trust-and-verification" aria-hidden="true">#</a>4.1 Trust and verification</h4>
+<h5 id="gap-g-01-the-block-header-is-trusted-critical"><a class="anchor" href="#gap-g-01-the-block-header-is-trusted-critical" aria-hidden="true">#</a>G-01: The block header is trusted <span class="sev sev-critical">Critical</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>registry.py:112</code> takes <code>stateRoot</code> from <code>eth_getBlockByNumber</code> on the same
+RPC; <code>proof.py</code> documents this.</li>
+<li><strong>Impact:</strong> a malicious or compromised RPC that fabricates a <em>consistent</em> header plus world
+state can make the resolver return any record. The proofs only defeat inconsistent lies.
+Every RPC-trusting ENS client has the same weakness. This project&#39;s proof work only pays
+off once the header is anchored.</li>
+<li><strong>Fix, in increasing strength:</strong><ol>
+<li><strong>k-of-n RPC quorum:</strong> fetch the block hash for <code>finalized</code> from n independent providers
+and require k to agree before using its <code>stateRoot</code>. Cheap, but it moves trust to
+&quot;providers don&#39;t collude&quot;.</li>
+<li><strong>Ethereum light client:</strong> run <a href="https://github.com/a16z/helios">Helios</a> as a sidecar.
+It verifies sync-committee signatures and serves a verified JSON-RPC, including
+<code>eth_getProof</code>. The resolver keeps its own proof checks for defense in depth.</li>
+<li><strong>L2 deployment:</strong> verify the L2 <code>stateRoot</code> against the output root posted to L1 (for
+the OP Stack, the dispute-game output root <code>keccak(version ‖ stateRoot ‖ messagePasserStorageRoot ‖ blockHash)</code>), with the L1 header itself anchored by Helios.</li>
+</ol>
+</li>
+<li><strong>Acceptance test:</strong> a lying RPC serves a self-consistent fabricated header and state. The
+resolver must return SERVFAIL (quorum mismatch or light-client rejection). Today it would
+answer with the fabricated record.</li>
+<li><strong>Prerequisite:</strong> a real consensus chain (Sepolia, Hoodi, or an L2 testnet). This cannot be
+shown on Anvil.</li>
+<li><strong>Effort:</strong> quorum 1 week; Helios sidecar 1–2 weeks; L2 output-root verification 3–4 weeks.</li>
+</ul>
+<h5 id="gap-g-02-reads-at-latest-not-safe-or-finalized-high"><a class="anchor" href="#gap-g-02-reads-at-latest-not-safe-or-finalized-high" aria-hidden="true">#</a>G-02: Reads at <code>latest</code>, not <code>safe</code> or <code>finalized</code> <span class="sev sev-high">High</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>registry.py:112</code>, <code>invalidation.py:31-35</code>.</li>
+<li><strong>Impact:</strong> a registration or update in a block that is later reorged away can be served
+for up to <code>max_cache_ttl</code>. On Ethereum mainnet, <code>finalized</code> lags about 13 minutes and
+<code>safe</code> about one epoch.</li>
+<li><strong>Fix:</strong> add <code>--block-tag {latest,safe,finalized}</code>, defaulting to <code>safe</code> on PoS chains and
+<code>latest</code> on Anvil. Document the trade-off between freshness and reorg safety, and measure
+it (paper, RQ2).</li>
+</ul>
+<h5 id="gap-g-03-no-code-hash-pinning-medium"><a class="anchor" href="#gap-g-03-no-code-hash-pinning-medium" aria-hidden="true">#</a>G-03: No code-hash pinning <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>proof.py:105-113</code> uses only <code>account[2]</code> (storageRoot) and ignores
+<code>account[3]</code> (codeHash).</li>
+<li><strong>Impact:</strong> if the address is misconfigured or points at a different contract, its storage
+is decoded with the wrong layout, and the result is silently wrong but &quot;verified&quot;.</li>
+<li><strong>Fix:</strong> add <code>--expected-code-hash</code>. Have the deployer write it next to <code>registry-address</code>,
+and have the resolver reject the account if <code>account[3]</code> differs. CI computes the hash
+from the forge artifact, alongside the existing <code>test_StorageLayoutPinned</code>.</li>
+</ul>
+<h5 id="gap-g-04-invalidation-logs-are-unverified-low"><a class="anchor" href="#gap-g-04-invalidation-logs-are-unverified-low" aria-hidden="true">#</a>G-04: Invalidation logs are unverified <span class="sev sev-low">Low</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>invalidation.py:43-52</code> trusts <code>eth_getLogs</code>.</li>
+<li><strong>Impact:</strong> an RPC can withhold events, so stale answers persist for up to the TTL (30 s by
+default). Safety still holds because answers are proof-verified; only freshness suffers.</li>
+<li><strong>Fix:</strong> verify each log against the block&#39;s <code>receiptsRoot</code> (receipt proofs), or accept the
+risk and document the bound formally (this is done in the paper, §7).</li>
+</ul>
+<h5 id="gap-g-05-dashboard-reads-are-unverified-medium"><a class="anchor" href="#gap-g-05-dashboard-reads-are-unverified-medium" aria-hidden="true">#</a>G-05: Dashboard reads are unverified <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>HealthPanel.tsx</code> and <code>LookupPanel.tsx</code> use <code>readContract</code> / <code>eth_call</code>
+directly.</li>
+<li><strong>Impact:</strong> the dashboard trusts its RPC fully while the resolver does not. A user could
+see a different record in the dashboard than in DNS.</li>
+<li><strong>Fix:</strong> point the dashboard at the Helios RPC (G-01), or port <code>proof.py</code> to TypeScript
+(viem has <code>getProof</code>) and show a &quot;verified at block N&quot; badge.</li>
+</ul>
+<h4 id="gap-4-2-registry-protocol-and-contract"><a class="anchor" href="#gap-4-2-registry-protocol-and-contract" aria-hidden="true">#</a>4.2 Registry protocol and contract</h4>
+<h5 id="gap-g-06-flat-namespace-with-no-parent-authority-high-security"><a class="anchor" href="#gap-g-06-flat-namespace-with-no-parent-authority-high-security" aria-hidden="true">#</a>G-06: Flat namespace with no parent authority <span class="sev sev-high">High, security</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>_validateName</code> (<code>SecureDNSRegistry.sol:405</code>) checks only characters, so
+<code>a.b.c.bdns</code> is just another key.</li>
+<li><strong>Impact:</strong> anyone can register <code>login.mybank.bdns</code> or <code>www.mybank.bdns</code> regardless of who
+owns <code>mybank.bdns</code>. This enables phishing and makes subdomain delegation impossible. In
+every real naming system (DNS, ENS, Handshake), the parent controls its children.</li>
+<li><strong>Fix (ENS-style hierarchy):</strong><ul>
+<li>Public registration through the registrar accepts only a <strong>single label</strong> under the
+configured TLD.</li>
+<li>Store <code>node = keccak(parentNode ‖ keccak(label))</code> (ENS <code>namehash</code>, EIP-137).</li>
+<li>Add <code>setSubnode(parentNode, label, owner)</code>, callable only by the parent&#39;s owner.</li>
+<li>Decide and document whether children survive when the parent changes hands. ENS
+NameWrapper &quot;fuses&quot; are one model.</li>
+</ul>
+</li>
+<li><strong>Resolver impact:</strong> the slot derivation changes from <code>keccak(name)</code> to namehash, and
+<code>domain_slots</code> must follow. Pin the derivation with a cross-language test vector.</li>
+</ul>
+<h5 id="gap-g-07-the-zone-is-not-bound-on-chain-medium"><a class="anchor" href="#gap-g-07-the-zone-is-not-bound-on-chain-medium" aria-hidden="true">#</a>G-07: The zone is not bound on-chain <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>config.ts:7</code> notes that &quot;the contract has no notion of a TLD&quot;.</li>
+<li><strong>Impact:</strong> the contract accepts <code>google.com</code>. A resolver configured with <code>--zone com</code>
+would then answer it authoritatively.</li>
+<li><strong>Fix:</strong> follows from G-06. The registrar stores the TLD node in its constructor and builds
+names as <code>label.tld</code>.</li>
+</ul>
+<h5 id="gap-g-08-one-record-per-name-a-and-aaaa-only-high-for-parity"><a class="anchor" href="#gap-g-08-one-record-per-name-a-and-aaaa-only-high-for-parity" aria-hidden="true">#</a>G-08: One record per name, A and AAAA only <span class="sev sev-high">High, for parity</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>Domain.record</code> is a <code>string</code> of at most 64 bytes (<code>SecureDNSRegistry.sol:52</code>).
+The resolver treats anything that is not an IP as NODATA (<code>core.py:198-202</code>).</li>
+<li><strong>Impact:</strong> there is no TXT, MX, CNAME, CAA, HTTPS/SVCB, NS or DS, and no way to hold both
+A and AAAA for one name. That rules out email, TLS policy, service discovery and
+delegation to existing nameservers.</li>
+<li><strong>Fix:</strong> add a separate resolver contract (the ENS pattern) holding
+<code>mapping(bytes32 node =&gt; mapping(uint16 rrtype =&gt; bytes rrsetWire))</code>, where each value is
+RFC 1035 wire-format RDATA with a per-RRset cap (for example 512 bytes).<ul>
+<li>The registry stores <code>resolver</code> per node, so resolvers can be upgraded without moving
+names.</li>
+<li>Proof side: a dynamic <code>bytes</code> needs its length word plus <code>ceil(len/32)</code> data slots.
+Either use two <code>eth_getProof</code> round trips (length first, then data), or prove all slots
+up to the cap in one call (17 slots for 512 bytes).</li>
+<li>Validate RDATA with dnspython before answering.</li>
+</ul>
+</li>
+<li><strong>Interop bonus:</strong> an ENS-compatible <code>dnsRecord(node, name, resource)</code> interface lets ENS
+tooling read the records.</li>
+</ul>
+<h5 id="gap-g-09-squatting-is-almost-free-high-economic"><a class="anchor" href="#gap-g-09-squatting-is-almost-free-high-economic" aria-hidden="true">#</a>G-09: Squatting is almost free <span class="sev sev-high">High, economic</span></h5>
+<ul>
+<li><strong>Evidence:</strong> the deposit is refundable (<code>release</code>). <code>update</code> (<code>SecureDNSRegistry.sol:194</code>,
+<code>_update</code> at line 354) can extend the lease by up to 365 days at any time <strong>with no fee</strong>.</li>
+<li><strong>Impact:</strong> one deposit (0.01 ETH by default) holds a name forever, and the only cost is the
+capital tied up. The rate limit is per address, so Sybil addresses bypass it. Commit-reveal
+stops copycats but not pre-emptive squatters (the handbook already notes this).</li>
+<li><strong>Fix options:</strong><ul>
+<li><strong>Rent:</strong> annual fee priced by name length (ENS: $5 a year for 5+ characters, more for
+3–4). Requires a price oracle, or pricing in the native token.</li>
+<li><strong>Harberger tax:</strong> the owner self-assesses a value, pays a percentage of it per year, and
+anyone can buy at that value. Strongly anti-squatting, but less usable.</li>
+<li><strong>Keep the deposit and add renewal fees:</strong> split <code>renew()</code> from record updates so
+<code>update</code> no longer extends the lease.</li>
+</ul>
+</li>
+<li><strong>Research angle:</strong> model the cost of squatting N names for T years under each scheme
+(paper, RQ5).</li>
+</ul>
+<h5 id="gap-g-10-lapsed-names-have-no-premium-or-auction-medium"><a class="anchor" href="#gap-g-10-lapsed-names-have-no-premium-or-auction-medium" aria-hidden="true">#</a>G-10: Lapsed names have no premium or auction <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong> at <code>expiresAt + GRACE_PERIOD</code> anyone can reclaim the name immediately
+(<code>register</code>, lines 172-176).</li>
+<li><strong>Impact:</strong> valuable lapsed names go to whoever committed first, which favors bots.</li>
+<li><strong>Fix:</strong> a temporary premium that decays exponentially over about 21 days (ENS), or a
+sealed-bid Vickrey auction (Handshake, Namecoin-style bidding).</li>
+</ul>
+<h5 id="gap-g-11-name-normalization-is-incomplete-medium"><a class="anchor" href="#gap-g-11-name-normalization-is-incomplete-medium" aria-hidden="true">#</a>G-11: Name normalization is incomplete <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>_validateName</code> accepts ASCII lowercase letters, digits and hyphens (LDH)
+only, and does not enforce the 63-byte label limit (stated in the code comment).</li>
+<li><strong>Impact:</strong><ul>
+<li>Names with a label longer than 63 bytes can be registered (and the deposit locked) but
+can never be queried through DNS.</li>
+<li>Internationalized names (IDNs) are not supported.</li>
+</ul>
+</li>
+<li><strong>Fix:</strong><ul>
+<li>Enforce <code>label ≤ 63</code> on-chain (cheap).</li>
+<li>Accept punycode A-labels (<code>xn--…</code>) and validate IDNA2008 / UTS-46 off-chain in the
+dashboard. ENSIP-15 is the reference for confusable handling.</li>
+</ul>
+</li>
+</ul>
+<h5 id="gap-g-12-ownership-is-not-tokenized-medium"><a class="anchor" href="#gap-g-12-ownership-is-not-tokenized-medium" aria-hidden="true">#</a>G-12: Ownership is not tokenized <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Impact:</strong> names cannot be held by marketplaces, multisigs or vaults through standard
+interfaces; there are no approvals or operators, and wallets cannot display them.</li>
+<li><strong>Fix:</strong> an ERC-721 registrar where <code>tokenId = uint256(labelhash)</code>, as in ENS&#39;s
+BaseRegistrar. Transfers go through <code>safeTransferFrom</code>.</li>
+</ul>
+<h5 id="gap-g-13-admin-centralization-high"><a class="anchor" href="#gap-g-13-admin-centralization-high" aria-hidden="true">#</a>G-13: Admin centralization <span class="sev sev-high">High</span></h5>
+<ul>
+<li><strong>Evidence:</strong> a single <code>Ownable2Step</code> key controls <code>pause()</code> (unbounded duration) and
+<code>setRegistrationDeposit</code> (unbounded value).</li>
+<li><strong>Impact:</strong> the admin can freeze or price out new registrations, which is censorship of
+newcomers. Existing names keep working, and <code>release</code> cannot be paused.</li>
+<li><strong>Fix:</strong><ul>
+<li>Make the owner a Safe multisig behind an OpenZeppelin <code>TimelockController</code> (48–72 h).</li>
+<li>Bound deposit changes, for example to at most 2× per 30 days.</li>
+<li>Auto-expire pauses, for example <code>pausedUntil</code> at most 14 days.</li>
+<li>Add a Halmos check for each new bound.</li>
+</ul>
+</li>
+</ul>
+<h5 id="gap-g-14-no-upgrade-or-migration-path-medium"><a class="anchor" href="#gap-g-14-no-upgrade-or-migration-path-medium" aria-hidden="true">#</a>G-14: No upgrade or migration path <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><p><strong>Impact:</strong> a bug fix means redeploying and losing every registration.</p>
+</li>
+<li><p><strong>Fix:</strong> prefer <strong>separation</strong> over proxies:</p>
+<ul>
+<li>an immutable core registry (<code>node → owner, resolver, expiry</code>)</li>
+<li>a replaceable registrar (pricing and commit-reveal) that the registry authorizes</li>
+<li>replaceable resolvers</li>
+</ul>
+<p>This is the ENS architecture, and it keeps the verification story simple. Write a
+migration runbook.</p>
+</li>
+</ul>
+<h5 id="gap-g-15-low-severity-contract-items-low"><a class="anchor" href="#gap-g-15-low-severity-contract-items-low" aria-hidden="true">#</a>G-15: Low-severity contract items <span class="sev sev-low">Low</span></h5>
+<ul>
+<li>Owners that reject ETH cannot <code>release</code> (documented). Fix: a pull-payment
+<code>withdrawRefund()</code>.</li>
+<li>Unrevealed <code>commitments</code> entries are never cleared, which bloats state. Fix: optional
+cleanup with a small gas refund, or accept it.</li>
+<li>Record format is not validated on-chain, so non-IP strings waste storage. G-08 makes this
+moot.</li>
+</ul>
+<h5 id="gap-g-16-verification-scope-high-for-l4"><a class="anchor" href="#gap-g-16-verification-scope-high-for-l4" aria-hidden="true">#</a>G-16: Verification scope <span class="sev sev-high">High, for L4</span></h5>
+<ul>
+<li><strong>Evidence:</strong> <code>SECURITY_AUDIT.md § Limits</code>.</li>
+<li><strong>Gaps:</strong><ul>
+<li>The Halmos symbolic storage covers one name.</li>
+<li>Neither the rate-limit map nor the commitment map is symbolic.</li>
+<li>There is no whole-contract specification.</li>
+<li>No third-party audit or bug bounty.</li>
+</ul>
+</li>
+<li><strong>Fix:</strong><ul>
+<li>Write a natural-language and then a formal spec (Certora CVL or Kontrol/K) for the core
+properties A1–C2.</li>
+<li>Run Halmos <code>invariant_</code> mode (stateful symbolic) where it is supported.</li>
+<li>Get an external audit before any mainnet deployment.</li>
+<li>Start an Immunefi-style bounty.</li>
+</ul>
+</li>
+</ul>
+<h4 id="gap-4-3-resolver-dns-protocol-abuse-controls-performance-and-operations"><a class="anchor" href="#gap-4-3-resolver-dns-protocol-abuse-controls-performance-and-operations" aria-hidden="true">#</a>4.3 Resolver: DNS protocol, abuse controls, performance and operations</h4>
+<h5 id="gap-g-17-no-dnssec-high-for-interoperability"><a class="anchor" href="#gap-g-17-no-dnssec-high-for-interoperability" aria-hidden="true">#</a>G-17: No DNSSEC <span class="sev sev-high">High, for interoperability</span></h5>
+<ul>
+<li><strong>Evidence:</strong> the resolver sets <code>AA</code> (<code>core.py:165</code>) but publishes no DNSKEY or RRSIG; the
+SOA is synthetic.</li>
+<li><strong>Impact:</strong> the path between the resolver and the client is unauthenticated over UDP and
+TCP. Validating resolvers cannot chain trust to <code>.bdns</code>, because it is not in the root
+anyway.</li>
+<li><strong>Options:</strong><ol>
+<li><strong>Online signing:</strong> the resolver signs answers with a zone key (ECDSA P-256 or Ed25519),
+and clients configure a trust anchor. Trust moves to the resolver operator&#39;s key.</li>
+<li><strong>Proof-carrying DNS (novel research direction):</strong><ul>
+<li>Attach the header, account proof and storage proofs to the response in an
+experimental EDNS(0) option (code range 65001–65534).</li>
+<li>A verifying stub (a library or browser extension) checks them against its own
+light-client header.</li>
+<li>This gives true end-to-end verification without trusting the resolver at all. See
+paper §10.</li>
+</ul>
+</li>
+<li><strong>Channel security only:</strong> DoH, DoT or DoQ to a trusted resolver. This is the current
+model.</li>
+</ol>
+</li>
+</ul>
+<h5 id="gap-g-18-transport-coverage-medium"><a class="anchor" href="#gap-g-18-transport-coverage-medium" aria-hidden="true">#</a>G-18: Transport coverage <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Missing:</strong><ul>
+<li>DoT (RFC 7858)</li>
+<li>DoQ (RFC 9250)</li>
+<li>HTTP/2 for DoH. aiohttp serves HTTP/1.1, and RFC 8484 §5.2 names HTTP/2 as the minimum
+recommended version.</li>
+<li>EDNS padding (RFC 7830 / RFC 8467) for encrypted transports</li>
+<li>DNS cookies (RFC 7873 / RFC 9018)</li>
+<li>NSID (RFC 5001)</li>
+</ul>
+</li>
+<li><strong>Untested:</strong> the TLS path and the upstream TCP retry (README &quot;Limitations&quot;).</li>
+<li><strong>Fix:</strong><ul>
+<li>Put DoH behind a reverse proxy that speaks HTTP/2 and HTTP/3 (Caddy or nginx), or
+switch to an ASGI server such as hypercorn.</li>
+<li>Add DoT with an <code>asyncio</code> TLS server on port 853.</li>
+<li>Add padding when TLS is on.</li>
+<li>Add tests that use a self-signed CA.</li>
+</ul>
+</li>
+</ul>
+<h5 id="gap-g-19-abuse-controls-exist-only-on-udp-high"><a class="anchor" href="#gap-g-19-abuse-controls-exist-only-on-udp-high" aria-hidden="true">#</a>G-19: Abuse controls exist only on UDP <span class="sev sev-high">High</span></h5>
+<ul>
+<li><strong>Evidence:</strong><ul>
+<li>RRL is attached only to <code>start_udp</code> (<code>__main__.py:99</code>).</li>
+<li>TCP caps connections globally at 128 (<code>tcp.py:27</code>), so one client can hold all of them.</li>
+<li>DoH has no limit.</li>
+<li>Every unique cache miss costs two RPC calls, and there is no cap on concurrent RPC calls.</li>
+</ul>
+</li>
+<li><strong>Impact:</strong><ul>
+<li>A random-subdomain (&quot;water torture&quot;) flood of <code>rand123.bdns</code> names over DoH or TCP turns
+into an unbounded <code>eth_getProof</code> load. That exhausts RPC quota (paid providers) or gets
+the resolver rate-limited by the provider.</li>
+<li>One client can exhaust the TCP connection pool.</li>
+</ul>
+</li>
+<li><strong>Fix:</strong><ul>
+<li>Per-client token buckets on TCP and DoH, reusing <code>ResponseRateLimiter</code>.</li>
+<li>Per-IP TCP connection cap (for example 8).</li>
+<li>A global <code>asyncio.Semaphore</code> on RPC calls.</li>
+<li><strong>Single-flight coalescing</strong>, so concurrent misses for the same name share one lookup.</li>
+<li>An optional <strong>name index</strong> built from <code>DomainRegistered</code> events, used as a <em>heuristic</em>
+to deprioritize lookups for never-registered names. This is not an answer source: a
+proof is still required for every answer, so a lying RPC can at worst slow lookups down.</li>
+</ul>
+</li>
+<li><strong>Acceptance test:</strong> a load test with 10k unique random names per second over DoH keeps
+RPC calls per second under a configured ceiling, and legitimate names keep resolving.</li>
+</ul>
+<h5 id="gap-g-20-performance-is-unmeasured-and-the-design-is-not-tuned-medium"><a class="anchor" href="#gap-g-20-performance-is-unmeasured-and-the-design-is-not-tuned-medium" aria-hidden="true">#</a>G-20: Performance is unmeasured and the design is not tuned <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Evidence:</strong><ul>
+<li>A new <code>aiohttp.ClientSession</code> is created per RPC call (<code>registry.py:100</code>, a &quot;shortcut&quot;
+comment).</li>
+<li>Two sequential RPCs per miss.</li>
+<li>FIFO eviction (<code>cache.py:90</code>).</li>
+<li>Single process.</li>
+<li>The handbook says to &quot;never quote QPS numbers&quot;.</li>
+</ul>
+</li>
+<li><strong>Fix:</strong><ul>
+<li>A pooled <code>ClientSession</code>.</li>
+<li>Track the head through a <code>newHeads</code> subscription or a 1 s poll that the invalidation
+poller already does, so each miss needs <strong>one</strong> RPC (<code>eth_getProof</code> at a known block)
+instead of two.</li>
+<li>LRU eviction.</li>
+<li>Optional <code>uvloop</code>.</li>
+<li><code>SO_REUSEPORT</code> multi-process.</li>
+</ul>
+</li>
+<li><strong>Measure</strong> with DNS-OARC <code>dnsperf</code> and <code>resperf</code> (paper §6.4 experiments E1 and E4).
+Publish p50, p99 and QPS for the cache-hit path, the miss path and proof verification.</li>
+</ul>
+<h5 id="gap-g-21-no-observability-high-for-l3"><a class="anchor" href="#gap-g-21-no-observability-high-for-l3" aria-hidden="true">#</a>G-21: No observability <span class="sev sev-high">High, for L3</span></h5>
+<ul>
+<li><p><strong>Evidence:</strong></p>
+<ul>
+<li>Counters exist only as object attributes (<code>upstream_queries</code>, <code>dropped</code>,
+<code>rate_limited</code>).</li>
+<li>The resolver has no metrics endpoint and no health endpoint.</li>
+<li>The compose file has no healthcheck for the resolver.</li>
+<li>Commit <code>979f6d9</code> mentions &quot;new metrics&quot;, but none are exposed.</li>
+</ul>
+</li>
+<li><p><strong>Fix:</strong> a Prometheus <code>/metrics</code> endpoint on a separate loopback port, exposing:</p>
+<ul>
+<li><code>bdns_queries_total{transport,qtype,rcode}</code></li>
+<li><code>bdns_cache_{hits,misses,stale_served}_total</code></li>
+<li><code>bdns_proof_failures_total{reason}</code></li>
+<li><code>bdns_rpc_latency_seconds</code> (histogram)</li>
+<li><code>bdns_invalidations_total</code></li>
+<li><code>bdns_head_lag_blocks</code></li>
+<li><code>bdns_rrl_{slipped,dropped}_total</code></li>
+</ul>
+<p>Also add a <code>/healthz</code> endpoint that fails when the head lags by more than N blocks, JSON
+logs, a compose healthcheck, and a Grafana dashboard JSON in <code>docker/</code>.</p>
+</li>
+</ul>
+<h5 id="gap-g-22-the-bdns-namespace-can-collide-with-real-dns-medium"><a class="anchor" href="#gap-g-22-the-bdns-namespace-can-collide-with-real-dns-medium" aria-hidden="true">#</a>G-22: The <code>.bdns</code> namespace can collide with real DNS <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li><strong>Impact:</strong><ul>
+<li><code>.bdns</code> is not a reserved name. If it is ever delegated in the ICANN root, users of
+this resolver see different answers from everyone else.</li>
+<li>RFC 9476 reserves <code>.alt</code> for exactly this kind of non-DNS namespace, and ICANN reserved
+<code>.internal</code> for private use in 2024.</li>
+</ul>
+</li>
+<li><strong>Fix:</strong> make the default zone <code>bdns.alt</code>, or document the risk and keep <code>--zone</code>
+configurable (it already is). Add the reasoning to <code>THREAT_MODEL.md</code>.</li>
+</ul>
+<h5 id="gap-g-23-unreachable-from-the-public-internet-high-for-adoption"><a class="anchor" href="#gap-g-23-unreachable-from-the-public-internet-high-for-adoption" aria-hidden="true">#</a>G-23: Unreachable from the public internet <span class="sev sev-high">High, for adoption</span></h5>
+<ul>
+<li><strong>Impact:</strong> only clients that point at this resolver can resolve names. ENS solves this
+with gateways (<code>eth.limo</code>) and DNSSEC name import; Handshake with <code>hnsd</code> and public HNS
+resolvers.</li>
+<li><strong>Fix:</strong><ol>
+<li><strong>Gateway subdomain:</strong> delegate a real zone such as <code>bdns.example.org</code> to this resolver
+(NS + DS records) and serve <code>name.bdns.example.org</code> with online DNSSEC signing (G-17).
+Names are then globally resolvable immediately.</li>
+<li><strong>ENS bridge:</strong> expose the registry as an ENS wildcard resolver (ENSIP-10) with
+CCIP-Read (EIP-3668), so every ENS client can read it.</li>
+</ol>
+</li>
+</ul>
+<h4 id="gap-4-4-dashboard"><a class="anchor" href="#gap-4-4-dashboard" aria-hidden="true">#</a>4.4 Dashboard</h4>
+<h5 id="gap-g-24-dashboard-gaps-medium"><a class="anchor" href="#gap-g-24-dashboard-gaps-medium" aria-hidden="true">#</a>G-24: Dashboard gaps <span class="sev sev-medium">Medium</span></h5>
+<ul>
+<li>Wallet flows (connect, chain switch, commit, reveal, update, release) are not exercised in
+CI.<ul>
+<li><strong>Fix:</strong> Playwright with an injected EIP-1193 provider backed by Anvil (viem
+<code>custom(transport)</code> with a local account).</li>
+</ul>
+</li>
+<li>Several contract functions have no UI: <code>transfer</code>, <code>updateWithSig</code> (gasless relay, which
+needs a relayer), <code>sweepExpired</code> and renewal.</li>
+<li>The commit salt lives only in <code>sessionStorage</code>; closing the tab between commit and reveal
+loses the deposit window.<ul>
+<li><strong>Fix:</strong> an &quot;export commitment&quot; download, or <code>localStorage</code> with a clear warning.</li>
+</ul>
+</li>
+<li>CSP <code>connect-src</code> is hard-coded to Anvil (<code>security-headers.conf:3</code>).<ul>
+<li><strong>Fix:</strong> render it from <code>config.json</code> when the container starts.</li>
+</ul>
+</li>
+<li><code>EventLog.tsx:23</code> starts from <code>deployBlock</code> in a single <code>getLogs</code> call. Public RPCs cap the
+block range (often 10k blocks or less), so this fails on real networks.<ul>
+<li><strong>Fix:</strong> paginate.</li>
+</ul>
+</li>
+<li>G-05 (unverified reads) also applies to the dashboard.</li>
+</ul>
+<h4 id="gap-4-5-process-and-documentation"><a class="anchor" href="#gap-4-5-process-and-documentation" aria-hidden="true">#</a>4.5 Process and documentation</h4>
+<h5 id="gap-g-25-documentation-drift-low-but-it-hurts-credibility"><a class="anchor" href="#gap-g-25-documentation-drift-low-but-it-hurts-credibility" aria-hidden="true">#</a>G-25: Documentation drift <span class="sev sev-low">Low, but it hurts credibility</span></h5>
+<p>Statements that contradict the code or each other:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Location</th>
+<th>Says</th>
+<th>Reality</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>THREAT_MODEL.md:65</code></td>
+<td>&quot;There is no grace period after expiry.&quot;</td>
+<td><code>GRACE_PERIOD = 7 days</code> since <code>1a8c9e2</code></td>
+</tr>
+<tr>
+<td><code>THREAT_MODEL.md:52</code></td>
+<td><code>_requireActiveOwner</code>, Halmos <code>check_releaseIffActiveOwner</code></td>
+<td>Real names: <code>_requireOwner</code>, <code>check_releaseIffOwnerWithinGrace</code></td>
+</tr>
+<tr>
+<td><code>THREAT_MODEL.md:21</code></td>
+<td>Resolver &quot;UDP:5300 / DoH:8053&quot;</td>
+<td>TCP on 5300 also exists</td>
+</tr>
+<tr>
+<td><code>ARCHITECTURE.md:115</code></td>
+<td><code>RS -- eth_call --&gt; AN</code></td>
+<td>The resolver uses <code>eth_getBlockByNumber</code> + <code>eth_getProof</code> + <code>eth_getLogs</code>, never <code>eth_call</code></td>
+</tr>
+<tr>
+<td><code>README.md:193</code></td>
+<td>Invariant fuzzing &quot;explores 3 actors × 8 names&quot;</td>
+<td>6 actors × 16 names (<code>Handler.sol:22</code>, README table)</td>
+</tr>
+<tr>
+<td><code>SECURITY_AUDIT.md:24</code> vs <code>:179</code></td>
+<td>&quot;12 suppressed findings&quot; vs &quot;see the 11 triaged&quot;</td>
+<td>One of them is stale</td>
+</tr>
+<tr>
+<td>Commit <code>979f6d9</code></td>
+<td>&quot;...and new metrics&quot;</td>
+<td>No metrics are exposed</td>
+</tr>
+<tr>
+<td><code>LOCAL_ENGINEERING_HANDBOOK.md</code> §5.4 (untracked)</td>
+<td>No grace period, no TCP, no event invalidation, &quot;9 Halmos proofs&quot;, &quot;48 forge tests&quot;</td>
+<td>All superseded</td>
+</tr>
+</tbody></table></div>
+<p><strong>Fix:</strong> correct the rows above, then stop the drift from recurring with docs-as-tests:
+generate <code>docs/results.json</code> in CI (test counts, coverage, gas, Halmos count) and have a
+small script fail if the README numbers differ from it.</p>
+<h5 id="gap-g-26-release-engineering-low"><a class="anchor" href="#gap-g-26-release-engineering-low" aria-hidden="true">#</a>G-26: Release engineering <span class="sev sev-low">Low</span></h5>
+<ul>
+<li>No versioned releases, CHANGELOG, signed images, SBOM (<code>syft</code>) or provenance (SLSA,
+<code>cosign</code>).</li>
+<li>Images are not bit-reproducible (<code>apt-get upgrade</code> and <code>apk upgrade</code> at build time).</li>
+<li><code>broadcast/</code> run files are committed even though <code>.gitignore</code> excludes
+<code>broadcast/*/31337/</code>. They are tracked because they were added before the rule. Remove
+them with <code>git rm --cached</code>.</li>
+</ul>
+<hr>
+<h3 id="gap-5-comparison-with-existing-products"><a class="anchor" href="#gap-5-comparison-with-existing-products" aria-hidden="true">#</a>5. Comparison with existing products</h3>
+<h4 id="gap-5-1-feature-matrix"><a class="anchor" href="#gap-5-1-feature-matrix" aria-hidden="true">#</a>5.1 Feature matrix</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th><strong>This project</strong></th>
+<th><strong>ENS</strong></th>
+<th><strong>Handshake</strong></th>
+<th><strong>Namecoin</strong></th>
+<th><strong>Unstoppable Domains</strong></th>
+<th><strong>ICANN DNS + DNSSEC</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Root of namespace</td>
+<td>One contract, <code>.bdns</code> (resolver config)</td>
+<td><code>.eth</code> on Ethereum + DNS names imported via DNSSEC</td>
+<td>Own PoW chain <em>is</em> the root zone</td>
+<td>Own merged-mined chain, <code>.bit</code></td>
+<td>Company-run TLDs as NFTs</td>
+<td>ICANN root</td>
+</tr>
+<tr>
+<td>Hierarchy / subnames</td>
+<td>✗ flat (G-06)</td>
+<td>✓ parent-controlled, NameWrapper fuses</td>
+<td>✓ TLD owners run their own zones</td>
+<td>✓ via records</td>
+<td>✓</td>
+<td>✓ delegation</td>
+</tr>
+<tr>
+<td>Record types</td>
+<td>A or AAAA, 1 per name</td>
+<td>addr (multi-coin), text, contenthash, ABI, DNS wire records</td>
+<td>NS, DS, GLUE, SYNTH, TXT on-chain</td>
+<td>JSON value (IP, NS, TLS…)</td>
+<td>key/value incl. <code>dns.A</code></td>
+<td>All RR types</td>
+</tr>
+<tr>
+<td>Ownership token</td>
+<td>✗</td>
+<td>ERC-721 / ERC-1155</td>
+<td>UTXO-bound names</td>
+<td>UTXO-bound names</td>
+<td>ERC-721</td>
+<td>Registrar account (EPP)</td>
+</tr>
+<tr>
+<td>Front-running defense</td>
+<td>Commit-reveal 60 s–24 h</td>
+<td>Commit-reveal (same parameters)</td>
+<td>Sealed-bid Vickrey auction</td>
+<td><code>name_new</code> / <code>name_firstupdate</code> commit-reveal</td>
+<td>Centralized sale</td>
+<td>n/a (first come at registrar)</td>
+</tr>
+<tr>
+<td>Pricing</td>
+<td>Refundable deposit, free renewal</td>
+<td>Annual rent by length, USD oracle</td>
+<td>Auction + periodic renewal tx</td>
+<td>Small fee, renew by tx</td>
+<td>One-time purchase</td>
+<td>Annual registrar fee</td>
+</tr>
+<tr>
+<td>Expiry handling</td>
+<td>7-day grace, then anyone</td>
+<td>90-day grace + decaying premium</td>
+<td>Expires without renewal tx</td>
+<td>Expires after ~36k blocks</td>
+<td>No expiry (most TLDs)</td>
+<td>Grace + redemption periods</td>
+</tr>
+<tr>
+<td>Normalization</td>
+<td>ASCII LDH only</td>
+<td>ENSIP-15 (UTS-46 + confusables)</td>
+<td>DNS label rules</td>
+<td>DNS label rules</td>
+<td>Registrar-enforced</td>
+<td>IDNA2008</td>
+</tr>
+<tr>
+<td>Normal-client resolution</td>
+<td>Point the stub at this resolver</td>
+<td>Gateways (eth.limo), browsers, wallets</td>
+<td><code>hnsd</code> / HNS-aware resolvers</td>
+<td><code>ncdns</code></td>
+<td>API, extensions, partners</td>
+<td>Universal</td>
+</tr>
+<tr>
+<td>Resolver trust model</td>
+<td><strong>Per-query EIP-1186 proofs; header trusted</strong></td>
+<td>Mostly RPC-trusted <code>eth_call</code> (Helios optional)</td>
+<td><strong>SPV light client (<code>hnsd</code>) verifies Urkel proofs against PoW headers</strong></td>
+<td>SPV (Electrum-NMC) or full node</td>
+<td>Trust UD API or RPC</td>
+<td>DNSSEC chain from root KSK</td>
+</tr>
+<tr>
+<td>DNSSEC</td>
+<td>✗</td>
+<td>DNSSEC oracle for importing DNS names</td>
+<td>Root zone signed; DS delegation</td>
+<td>Via ncdns</td>
+<td>✗</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>Scaling / L2</td>
+<td>✗</td>
+<td>CCIP-Read off-chain and L2 resolvers; v2 roadmap moves to its own L2</td>
+<td>L1 only</td>
+<td>L1 only</td>
+<td>Polygon L2</td>
+<td>Anycast infrastructure</td>
+</tr>
+<tr>
+<td>Governance</td>
+<td>One admin key</td>
+<td>DAO + token, timelock</td>
+<td>Miners + community</td>
+<td>Miners</td>
+<td>Company</td>
+<td>ICANN multistakeholder</td>
+</tr>
+<tr>
+<td>Assurance</td>
+<td>Self-review + formal-ish tooling</td>
+<td>Multiple third-party audits, bug bounty</td>
+<td>Audited code, years in production</td>
+<td>Since 2011</td>
+<td>Audits</td>
+<td>Decades of RFCs</td>
+</tr>
+</tbody></table></div>
+<p>(Product details reflect public documentation as of mid-2026. ENS v2 / L2 status in
+particular is still changing; check the current ENS docs before quoting.)</p>
+<h4 id="gap-5-2-where-this-project-is-ahead-or-distinctive"><a class="anchor" href="#gap-5-2-where-this-project-is-ahead-or-distinctive" aria-hidden="true">#</a>5.2 Where this project is <strong>ahead</strong> or distinctive</h4>
+<ol>
+<li><strong>Verified reads in a plain DNS resolver.</strong> Most ENS integrations trust <code>eth_call</code> from a
+provider. Here, every answer is proof-checked. Handshake&#39;s <code>hnsd</code> is the closest analogue:
+it is in effect <em><code>hnsd</code> for an EVM registry, minus header verification</em>. Closing G-01
+would give this project an <code>hnsd</code>-level trust model on Ethereum.</li>
+<li><strong>Cache semantics bound to the lease.</strong> The TTL bound and the scoped serve-stale rule are
+expressed precisely and tested. Other products do not document anything comparable.</li>
+<li><strong>Verification and evidence culture.</strong> Mutation testing against the symbolic checks and a
+threat-model-to-test mapping go beyond what most open naming projects publish.</li>
+</ol>
+<h4 id="gap-5-3-where-it-is-behind-and-the-concrete-bar-to-reach"><a class="anchor" href="#gap-5-3-where-it-is-behind-and-the-concrete-bar-to-reach" aria-hidden="true">#</a>5.3 Where it is <strong>behind</strong>, and the concrete bar to reach</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>To match…</th>
+<th>Must have</th>
+<th>Gaps to close</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Namecoin (2011-level baseline)</strong></td>
+<td>A real chain, public users, expiry and renewal, multiple record types</td>
+<td>G-01 (via testnet + quorum), G-08, G-09 (renewal), G-21</td>
+</tr>
+<tr>
+<td><strong>Handshake resolver experience</strong></td>
+<td>Light-client verified resolution, full DNS record set, DNSSEC delegation, public resolvers</td>
+<td>G-01 (light client), G-08, G-17, G-18, G-19, G-20, G-23</td>
+</tr>
+<tr>
+<td><strong>ENS feature parity</strong></td>
+<td>Hierarchy, NFT ownership, rent and premium, rich resolvers, normalization, CCIP-Read interop, DAO governance, audits</td>
+<td>G-06, G-07, G-08, G-09, G-10, G-11, G-12, G-13, G-14, G-16, G-23</td>
+</tr>
+<tr>
+<td><strong>Production DNS operator</strong></td>
+<td>DNSSEC, DoT, DoH/2, DoQ, anycast, measured QPS, SLOs, monitoring, incident runbooks</td>
+<td>G-17, G-18, G-19, G-20, G-21, plus operational runbooks</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="gap-6-roadmap-how-to-move-up-the-levels"><a class="anchor" href="#gap-6-roadmap-how-to-move-up-the-levels" aria-hidden="true">#</a>6. Roadmap: how to move up the levels</h3>
+<p>Each phase lists deliverables and <strong>exit criteria</strong> that can be checked objectively.</p>
+<h4 id="gap-phase-0-hygiene-1-week-staying-at-l2-but-making-it-honest"><a class="anchor" href="#gap-phase-0-hygiene-1-week-staying-at-l2-but-making-it-honest" aria-hidden="true">#</a>Phase 0: Hygiene (1 week), staying at L2 but making it honest</h4>
+<ul>
+<li>Fix every row of G-25. Add the <code>docs/results.json</code> drift check.</li>
+<li><code>git rm --cached broadcast/</code> (G-26).</li>
+<li>Add Prometheus metrics, <code>/healthz</code> and a compose healthcheck (G-21).</li>
+<li>Pooled HTTP session, single-flight coalescing, LRU cache (G-20, G-19 partial).</li>
+<li><strong>Exit:</strong> CI fails if docs disagree with measured numbers; <code>curl :9153/metrics</code> works;
+every compose service has a healthcheck.</li>
+</ul>
+<h4 id="gap-phase-1-measured-prototype-2-weeks-turning-the-project-into-research"><a class="anchor" href="#gap-phase-1-measured-prototype-2-weeks-turning-the-project-into-research" aria-hidden="true">#</a>Phase 1: Measured prototype (2 weeks), turning the project into research</h4>
+<ul>
+<li>Build the benchmark harness: <code>dnsperf</code>/<code>resperf</code> against the compose stack, with Anvil
+<code>--block-time 1|12</code>.</li>
+<li>Run experiments E1–E5 from the paper (<code>docs/RESEARCH_PAPER.md</code> §6.4) and publish the raw
+data under <code>bench/results/</code>.</li>
+<li>Add <code>--block-tag</code> (G-02) and <code>--expected-code-hash</code> (G-03).</li>
+<li>Fuzz the DNS parser path with Atheris or Hypothesis (beyond the existing 2,000-packet test).</li>
+<li><strong>Exit:</strong> the paper&#39;s evaluation section contains measured numbers with confidence
+intervals and reproduction scripts.</li>
+</ul>
+<h4 id="gap-phase-2-public-pilot-reaching-l3-4-6-weeks"><a class="anchor" href="#gap-phase-2-public-pilot-reaching-l3-4-6-weeks" aria-hidden="true">#</a>Phase 2: Public pilot, reaching L3 (4–6 weeks)</h4>
+<ul>
+<li>Deploy to a public testnet (Sepolia, or an OP Stack testnet).<ul>
+<li>Keys come from a hardware wallet or <code>cast wallet</code> keystore, never from env.</li>
+<li>Verify the source on the block explorer.</li>
+</ul>
+</li>
+<li><strong>Header anchoring (G-01):</strong><ul>
+<li>Helios sidecar in compose.</li>
+<li>k-of-n quorum as a fallback mode.</li>
+<li>A &quot;fabricated consistent header&quot; test.</li>
+</ul>
+</li>
+<li><strong>Per-client limits on every transport (G-19):</strong> TCP per-IP cap, DoH token bucket, RPC
+semaphore.</li>
+<li>Dashboard: Playwright wallet E2E, paginated logs, CSP from config, verified reads (G-05,
+G-24).</li>
+<li>Admin behind a Safe + <code>TimelockController</code>; bounded pause and deposit changes (G-13).</li>
+<li>Zone default <code>bdns.alt</code> or documented (G-22).</li>
+<li><strong>Exit:</strong><ul>
+<li>Public resolver endpoint over DoH with TLS.</li>
+<li>At least 30 days of uptime metrics.</li>
+<li>The fabricated-header attack fails.</li>
+<li>External testers register names.</li>
+</ul>
+</li>
+</ul>
+<h4 id="gap-phase-3-naming-system-parity-reaching-l3-8-12-weeks-a-v3-contract"><a class="anchor" href="#gap-phase-3-naming-system-parity-reaching-l3-8-12-weeks-a-v3-contract" aria-hidden="true">#</a>Phase 3: Naming-system parity, reaching L3+ (8–12 weeks, a v3 contract)</h4>
+<ul>
+<li>Split into a core registry, a registrar and a resolver (G-14).</li>
+<li>Hierarchical namehash nodes and parent-controlled subnames (G-06, G-07).</li>
+<li>ERC-721 registrar (G-12).</li>
+<li>Wire-format RRset resolver supporting A, AAAA, TXT, MX, CNAME, CAA, HTTPS, NS and DS, with
+the multi-slot proofs extended (G-08).</li>
+<li>Rent pricing, a separate <code>renew()</code>, and a decaying premium (G-09, G-10).</li>
+<li>63-byte labels enforced on-chain; punycode supported (G-11).</li>
+<li>Re-run the full verification stack on v3:<ul>
+<li>new invariants (parent authority, rent accounting)</li>
+<li>Halmos over symbolic nodes</li>
+<li>mutation testing</li>
+</ul>
+</li>
+<li><strong>Exit:</strong> feature matrix rows &quot;Hierarchy&quot;, &quot;Record types&quot;, &quot;Ownership token&quot;, &quot;Pricing&quot; and
+&quot;Expiry&quot; all ✓.</li>
+</ul>
+<h4 id="gap-phase-4-production-service-reaching-l4-3-6-months-plus-external-cost"><a class="anchor" href="#gap-phase-4-production-service-reaching-l4-3-6-months-plus-external-cost" aria-hidden="true">#</a>Phase 4: Production service, reaching L4 (3–6 months, plus external cost)</h4>
+<ul>
+<li>DNSSEC online signing, plus a gateway subdomain delegated from a real zone (G-17, G-23).</li>
+<li>DoT, DoH over HTTP/2 or HTTP/3, DoQ, cookies and padding (G-18).</li>
+<li>Multi-region deployment with anycast or GeoDNS in front of DoH; SLOs (for example 99.9%
+availability, p99 under 50 ms on cache hits); on-call runbooks.</li>
+<li>A formal spec (Certora or Kontrol) for properties A1–C2 and the v3 additions (G-16).</li>
+<li>A <strong>third-party audit</strong>, then a bug bounty.</li>
+<li>SBOM, signed images, SLSA provenance (G-26).</li>
+<li>An ENS bridge: ENSIP-10 wildcard + CCIP-Read gateway so ENS clients resolve <code>.bdns</code>
+(G-23).</li>
+<li><strong>Exit:</strong> audit report published with every high and critical finding fixed; public
+status page; ENS clients resolve <code>.bdns</code> names.</li>
+</ul>
+<h4 id="gap-phase-5-toward-l5-open-ended"><a class="anchor" href="#gap-phase-5-toward-l5-open-ended" aria-hidden="true">#</a>Phase 5: Toward L5 (open-ended)</h4>
+<ul>
+<li>Proof-carrying DNS (EDNS proof option + a verifying stub library), written as an
+Internet-Draft.</li>
+<li>A second independent resolver implementation (Rust or Go) checked against the same
+proof-verification test vectors.</li>
+<li>Decentralized governance of the admin role and pricing parameters.</li>
+</ul>
+<h4 id="gap-summary-timeline"><a class="anchor" href="#gap-summary-timeline" aria-hidden="true">#</a>Summary timeline</h4>
+<pre><code>Week   1  | Phase 0  hygiene, metrics, doc-drift gate
+Weeks 2-3 | Phase 1  benchmarks + measured paper
+Weeks 4-9 | Phase 2  testnet, Helios, abuse limits, timelock      -&gt; L3
+Weeks10-21| Phase 3  v3 contract: hierarchy, NFT, RRsets, rent    -&gt; L3+
+Months 6-12| Phase 4 DNSSEC, DoT/DoQ, audit, ENS bridge, SLOs     -&gt; L4
+</code></pre>
+<hr>
+<h3 id="gap-7-prioritized-top-10"><a class="anchor" href="#gap-7-prioritized-top-10" aria-hidden="true">#</a>7. Prioritized top 10</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Gap</th>
+<th>Why first</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>G-01 header anchoring (needs a testnet)</td>
+<td>Without it the core security claim is conditional</td>
+</tr>
+<tr>
+<td>2</td>
+<td>G-06 parent authority</td>
+<td>Real phishing vector in the current design</td>
+</tr>
+<tr>
+<td>3</td>
+<td>G-25 doc drift</td>
+<td>Cheap; reviewers notice contradictions immediately</td>
+</tr>
+<tr>
+<td>4</td>
+<td>G-21 observability</td>
+<td>Nothing else can be measured or operated without it</td>
+</tr>
+<tr>
+<td>5</td>
+<td>G-19 abuse limits on TCP, DoH and RPC</td>
+<td>The cheapest way to take a public deployment down</td>
+</tr>
+<tr>
+<td>6</td>
+<td>G-20 performance + benchmarks</td>
+<td>Turns claims into numbers; feeds the paper</td>
+</tr>
+<tr>
+<td>7</td>
+<td>G-09 economics</td>
+<td>The anti-squatting story is currently weak</td>
+</tr>
+<tr>
+<td>8</td>
+<td>G-08 record types</td>
+<td>Needed before anyone can use it for anything but A and AAAA</td>
+</tr>
+<tr>
+<td>9</td>
+<td>G-13 admin timelock</td>
+<td>Censorship resistance of the registry</td>
+</tr>
+<tr>
+<td>10</td>
+<td>G-17 DNSSEC / proof-carrying DNS</td>
+<td>Interop, and the most original research direction</td>
+</tr>
+</tbody></table></div>
+
+</section>
+<hr class="part-break">
+<section class="part" id="paper-part">
+<div class="part-label">Part II: Research paper</div>
+<h2 id="paper-proof-verified-dns-resolution-for-smart-contract-name-registries"><a class="anchor" href="#paper-proof-verified-dns-resolution-for-smart-contract-name-registries" aria-hidden="true">#</a>Proof-Verified DNS Resolution for Smart-Contract Name Registries</h2>
+<p><em>Research-paper rendering of the <code>verified-dns-gateway</code> project. Draft v0.2, December 2026.</em></p>
+<blockquote class="note">
+<p><strong>Status of claims.</strong> All results are from local runs: the contract and resolver test suites
+(§6.1-§6.3) and the benchmark harness <code>bench/run_bench.py</code> on a local Anvil chain (§6.4, raw
+data in <code>bench/results/results.json</code>). Nothing has been measured on a public network; §8
+discusses what that means. Security properties are checked by tests, bounded symbolic
+execution, fuzzing and mutation testing, not by a full formal proof.</p>
+</blockquote>
+<hr>
+<h3 id="paper-abstract"><a class="anchor" href="#paper-abstract" aria-hidden="true">#</a>Abstract</h3>
+<p>Blockchain name registries promise that ownership changes are public and that only owners can
+change records. Ordinary clients, however, reach them through DNS resolvers or gateways that
+usually trust a remote RPC provider&#39;s <code>eth_call</code>, so the provider becomes a single point of
+forgery. We present <strong>verified-dns-gateway</strong>, which has two parts:</p>
+<ul>
+<li><strong>A hierarchical on-chain registry</strong> (ERC-721 names, parent-controlled subnames, typed DNS
+RRsets) with a separate, replaceable registrar (commit-reveal, rent by label length, a
+decaying premium for lapsed names, bounded and time-locked administration). Per-node
+<em>generations</em> guarantee that a re-registered name never inherits its predecessor&#39;s records or
+subnames.</li>
+<li><strong>A DNS resolver</strong> (UDP, TCP, DoT, DoH) that accepts registry state only after verifying
+EIP-1186 Merkle-Patricia proofs of every storage word it uses against a block header, checks
+the chain of custody from the TLD down to the queried name, and can require <code>k</code> independent
+providers to agree on that header. Answers are signed online with DNSSEC using compact denial
+of existence (RFC 9824).</li>
+</ul>
+<p>On a local chain, a verified cache miss costs a median of 6.8 ms (three RPC round trips), against
+0.30 ms for a trusted <code>eth_call</code>. Merkle verification itself takes about 0.21 ms, and each lookup
+moves about 22 KB of proof data. On-chain changes become visible within 1.0 s. A two-of-three
+header quorum detected a provider serving a fabricated state root, including when that provider
+was the primary.</p>
+<p>The contracts pass 112 tests, 128,000-call stateful invariants with 0 violations, and 22 Halmos
+properties. All 22 hand-written mutants of the contracts and resolver are killed. Mutation
+testing also exposed three resolver checks that the original suite did not exercise.</p>
+<hr>
+<h3 id="paper-1-introduction"><a class="anchor" href="#paper-1-introduction" aria-hidden="true">#</a>1. Introduction</h3>
+<h4 id="paper-1-1-problem"><a class="anchor" href="#paper-1-1-problem" aria-hidden="true">#</a>1.1 Problem</h4>
+<p>Classic DNS ownership is administrative: whoever controls the registrar account, the
+authoritative server or a resolver on the path controls the answer. On-chain registries
+(Namecoin, ENS, Handshake) move ownership into a replicated state machine where every change is
+a signed, publicly auditable transaction. The integrity gain is lost at the last mile: the
+component that translates JSON-RPC into DNS usually believes whatever its RPC provider returns.</p>
+<h4 id="paper-1-2-research-questions"><a class="anchor" href="#paper-1-2-research-questions" aria-hidden="true">#</a>1.2 Research questions</h4>
+<ul>
+<li><strong>RQ1 (cost):</strong> What latency, bandwidth and CPU does verifying EIP-1186 proofs on every cache
+miss add, compared with trusting <code>eth_call</code>?</li>
+<li><strong>RQ2 (freshness):</strong> How quickly do on-chain changes become visible through a caching resolver?</li>
+<li><strong>RQ3 (robustness):</strong> Which RPC misbehaviours are detected under each header-trust model?</li>
+<li><strong>RQ4 (abuse):</strong> How much can a client amplify the resolver&#39;s RPC load, and what bounds it?</li>
+<li><strong>RQ5 (economics):</strong> What does it cost to hold N names for T years under a refundable deposit
+versus rent?</li>
+</ul>
+<h4 id="paper-1-3-contributions"><a class="anchor" href="#paper-1-3-contributions" aria-hidden="true">#</a>1.3 Contributions</h4>
+<ul>
+<li><p><strong>C1. A registry design with generation-scoped data.</strong> Every (re)creation of a name
+increments a per-node generation that keys its RRsets and its children&#39;s validity. This turns
+&quot;a new owner must not inherit old subnames or records&quot; into one equality check per link, which
+a resolver can prove.</p>
+</li>
+<li><p><strong>C2. Proof-verified resolution with a chain of custody.</strong> The resolver proves, in up to three
+<code>eth_getProof</code> rounds against one header:</p>
+<ol>
+<li>every link from the TLD to the name (TLD node, depth, parent, generation);</li>
+<li>the RRset words it serves;</li>
+<li>optionally, the account&#39;s code hash.</li>
+</ol>
+<p>No unverified value reaches an answer.</p>
+</li>
+<li><p><strong>C3. Header quorum.</strong> <code>k</code> of <code>n</code> providers must report an identical header (hash, state root,
+timestamp) at the same block: the newest block that <code>k</code> of them have reached, so a provider
+that is merely behind is not mistaken for a liar. A lying provider is outvoted in any
+position. If no <code>k</code> providers match, that is reported as tampering, not as an outage. The
+quorum assumes the providers are independent, which the resolver cannot verify.</p>
+</li>
+<li><p><strong>C4. DNS semantics derived from chain state.</strong></p>
+<ul>
+<li>TTLs are bounded by the lease.</li>
+<li>Event-driven invalidation removes the whole subtree of a changed name.</li>
+<li>Serve-stale is restricted to verified answers that are still inside their lease.</li>
+<li>Online DNSSEC uses compact denial, so nothing has to be pre-signed.</li>
+</ul>
+</li>
+<li><p><strong>C5. A layered, falsifiable assurance case.</strong> Unit, scenario, fuzz and invariant tests run
+against a ghost model, alongside bounded symbolic execution, static analysis and 22 mutants
+run in CI. Each threat-model mitigation names a test.</p>
+</li>
+</ul>
+<hr>
+<h3 id="paper-2-background"><a class="anchor" href="#paper-2-background" aria-hidden="true">#</a>2. Background</h3>
+<p><strong>DNS.</strong> Stub clients query over UDP, TCP (RFC 7766) or encrypted transports: DoT (RFC 7858)
+and DoH (RFC 8484). Caches respect TTLs, and RFC 8767 allows serving stale answers during
+upstream outages. DNSSEC signs RRsets. RFC 9824 lets an online signer deny existence with a
+single NSEC record whose next name is the query name&#39;s immediate successor.</p>
+<p><strong>EVM storage proofs.</strong> A contract&#39;s storage is a Merkle-Patricia trie whose root sits in the
+account leaf of the state trie; the state root is in the block header. EIP-1186 <code>eth_getProof</code>
+returns the account proof and the storage proofs, which can be checked without trusting the node
+that served them. Solidity places <code>mapping(k =&gt; v)</code> at <code>keccak(k ‖ slot)</code>. Nested mappings
+apply this formula repeatedly. A <code>bytes</code> value of 31 bytes or less is stored inline; a longer one
+stores its data from <code>keccak(slot)</code>.</p>
+<p><strong>Commit-reveal and rent.</strong> Namecoin and ENS stop front-running by committing to <code>H(name, sender, salt)</code> before revealing. ENS charges annual rent by label length and auctions lapsed
+names with a premium that decays over 21 days. This design follows the same lineage.</p>
+<hr>
+<h3 id="paper-3-threat-model-and-goals"><a class="anchor" href="#paper-3-threat-model-and-goals" aria-hidden="true">#</a>3. Threat model and goals</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Adversary</th>
+<th>Capabilities</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A1</td>
+<td>Front-runner</td>
+<td>Sees the mempool</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>Squatter / flooder</td>
+<td>Many addresses; bounded by capital</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>Hijacker</td>
+<td>Any non-owner, incl. reentrant contracts</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>Lying RPC</td>
+<td>Arbitrary JSON-RPC responses, incl. self-consistent fabricated headers</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>Network client</td>
+<td>Arbitrary, malformed or spoofed DNS traffic; floods</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Admin</td>
+<td>The timelock&#39;s proposer</td>
+</tr>
+</tbody></table></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Statement</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SG1</td>
+<td>A1 cannot use another sender&#39;s commitment</td>
+</tr>
+<tr>
+<td>SG2</td>
+<td>Only a name&#39;s owner/operator changes its records, transfers or releases it, and only the parent&#39;s owner creates its subnames</td>
+</tr>
+<tr>
+<td>SG3</td>
+<td>A re-created name never exposes a previous incarnation&#39;s records or subnames</td>
+</tr>
+<tr>
+<td>SG4</td>
+<td>Every answer equals registry state at a header accepted under the configured trust model, or is SERVFAIL</td>
+</tr>
+<tr>
+<td>SG5</td>
+<td>No answer is cached past its lease</td>
+</tr>
+<tr>
+<td>SG6</td>
+<td>Managed names are never forwarded upstream</td>
+</tr>
+<tr>
+<td>SG7</td>
+<td>No amplification; per-client bounds on resolver work</td>
+</tr>
+<tr>
+<td>SG8</td>
+<td>A6 cannot touch names, and changes to pricing and pauses are bounded and announced in advance</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="paper-4-design"><a class="anchor" href="#paper-4-design" aria-hidden="true">#</a>4. Design</h3>
+<h4 id="paper-4-1-registry-and-registrar"><a class="anchor" href="#paper-4-1-registry-and-registrar" aria-hidden="true">#</a>4.1 Registry and registrar</h4>
+<p><strong>Names.</strong> <code>node = keccak(canonical name)</code>, and the ERC-721 <code>tokenId</code> is the node. Each name has a
+<code>NameRecord</code> holding <code>expiresAt</code>, <code>parentGeneration</code>, <code>depth</code> and <code>parent</code>.</p>
+<ul>
+<li>A 2LD (<code>label.tld</code>, depth 1) is created and renewed only by the registrar.</li>
+<li>A subname (depth 2 to 4) is created, replaced or removed only by whoever controls its parent.</li>
+</ul>
+<p><strong>Liveness</strong> walks up the chain to the 2LD. A subname is live iff its parent is live and
+<code>generation[parent] == parentGeneration</code>. <em>Controllable</em> is the same test with the 2LD allowed a
+7-day grace period after expiry.</p>
+<p><strong>Records</strong> are stored at <code>rrsets[node][generation[node]][rrtype]</code>, encoded in DNS wire format
+(a uint16 length plus RDATA, repeated, at most 512 bytes).</p>
+<ul>
+<li>Synthetic and meta types are rejected.</li>
+<li>NS and DS are allowed only at depth 1, which is the zone cut.</li>
+</ul>
+<p><strong>Registrar.</strong></p>
+<ul>
+<li>Commit-reveal window: 60 s to 24 h.</li>
+<li>Rent per year for labels of 3, 4, and 5 or more characters; at most 5 years paid ahead.</li>
+<li><code>renew</code> can be paid by anyone.</li>
+<li>A lapsed name costs <code>start &gt;&gt; day</code>, interpolated within each day and shifted so it reaches 0 at
+day 21.</li>
+<li>Rate limit: 5 registrations per address per rolling hour.</li>
+<li>Bounded admin: prices change by at most 2x per 30 days; a pause lasts at most 14 days, then a
+7-day cooldown.</li>
+<li><code>DeployV3</code> puts both contracts under a 48-hour <code>TimelockController</code>.</li>
+</ul>
+<h4 id="paper-4-2-verification-pipeline"><a class="anchor" href="#paper-4-2-verification-pipeline" aria-hidden="true">#</a>4.2 Verification pipeline</h4>
+<pre><code>H   &lt;- header at the configured tag (k-of-n identical, or light client)
+R1  &lt;- eth_getProof(registry, {NameRecord words, generation} for 2LD .. qname)
+       require 2LD: depth = 1, parent = keccak(tld), H.timestamp &lt;= expiresAt
+       require each child i: depth = i + 1, parent = node(i-1), parentGeneration = gen(i-1)
+R2  &lt;- eth_getProof(registry, RRset header words for qtype, CNAME, 2LD NS, 2LD DS)
+R3  &lt;- eth_getProof(registry, data words of RRsets longer than 31 bytes)
+each round: account proof -&gt; stateRoot, (code hash), storage proofs -&gt; storageRoot,
+            RPC-claimed values must equal proven values; any failure -&gt; SERVFAIL, never stale
+build: zone cut with NS -&gt; referral (+DS); CNAME -&gt; CNAME; qtype RRset -&gt; answer;
+       else NODATA; missing link -&gt; NXDOMAIN; DO bit -&gt; RRSIGs + compact-denial NSEC
+</code></pre>
+<h4 id="paper-4-3-caching"><a class="anchor" href="#paper-4-3-caching" aria-hidden="true">#</a>4.3 Caching</h4>
+<p><code>TTL = min(T_max, expiresAt(2LD) − t_block)</code>. Positive answers may be served stale only during an
+RPC outage, only while inside the lease, with TTL ≤ 30 s and for at most 1 day.</p>
+<p>Every second, a poller reads the registry&#39;s six events, each of which has the node as topic 1.
+It evicts the cache entries for that node and for every name below it. A read taken at a block
+older than the last scanned block is served but not cached.</p>
+<p><strong>Lemma (SG5).</strong> Assume the local and chain clocks advance at the same rate. Then every served
+TTL θ satisfies <code>τ + θ ≤ τ_b + (expiresAt − t_b)</code>, where <code>τ</code> is the local time the answer is
+served, <code>τ_b</code> the local time of the read, and <code>t_b</code> the chain time of the read. The proof is the
+same as in v0.1, with expiry taken from the 2LD.</p>
+<h4 id="paper-4-4-abuse-controls"><a class="anchor" href="#paper-4-4-abuse-controls" aria-hidden="true">#</a>4.4 Abuse controls</h4>
+<ul>
+<li><strong>UDP:</strong> response rate limiting per /24 (IPv4) or /56 (IPv6) with a TC &quot;slip&quot;. Clients with a
+valid server cookie (RFC 7873/9018) are exempt.</li>
+<li><strong>TCP, DoT and DoH:</strong> a per-client connection cap, token buckets, and HTTP 429 on DoH.
+Behind a proxy, the client address is taken from the trusted proxy&#39;s header.</li>
+<li><strong>Chain reads:</strong> concurrent identical misses share one lookup (single-flight), and the number
+of concurrent RPC calls is capped.</li>
+</ul>
+<hr>
+<h3 id="paper-5-implementation"><a class="anchor" href="#paper-5-implementation" aria-hidden="true">#</a>5. Implementation</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Stack</th>
+<th>Size</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Registry / registrar</td>
+<td>Solidity 0.8.24, OpenZeppelin 5.7</td>
+<td>13,040 / 7,079 bytes runtime</td>
+</tr>
+<tr>
+<td>Resolver</td>
+<td>Python ≥ 3.11, asyncio, dnspython 2.9, aiohttp, cryptography (Ed25519)</td>
+<td>~1,300 statements; own MPT verifier (132 lines)</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>React 19, viem 2.58</td>
+<td>no backend; writes simulated, then signed by the user&#39;s wallet</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="paper-6-evaluation"><a class="anchor" href="#paper-6-evaluation" aria-hidden="true">#</a>6. Evaluation</h3>
+<h4 id="paper-6-1-contract-assurance"><a class="anchor" href="#paper-6-1-contract-assurance" aria-hidden="true">#</a>6.1 Contract assurance</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Configuration</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Unit + scenario</td>
+<td>v3: 34 registry, 22 registrar, 3 deploy/timelock</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>Fuzz</td>
+<td>5,000 runs per test</td>
+<td>0 failures</td>
+</tr>
+<tr>
+<td>Stateful invariants</td>
+<td>6 actors, 8 labels + 8 subnames, 1,000 × 128 calls</td>
+<td>5 properties, 0 violations</td>
+</tr>
+<tr>
+<td>Halmos</td>
+<td>12 v3 checks + 10 v2</td>
+<td>22/22</td>
+</tr>
+<tr>
+<td>Coverage</td>
+<td>v3 registrar / registry lines</td>
+<td>100% / 99.3%</td>
+</tr>
+<tr>
+<td>Slither</td>
+<td><code>--fail-low</code></td>
+<td>0</td>
+</tr>
+<tr>
+<td>Mutation</td>
+<td>10 contract mutants</td>
+<td>10/10 killed</td>
+</tr>
+</tbody></table></div>
+<p>Halmos found two counterexamples. Both are spec-level rather than code-level:</p>
+<ul>
+<li>the zero-address caller quirk in OpenZeppelin&#39;s ERC-721;</li>
+<li>the premium&#39;s intended jump at release.</li>
+</ul>
+<p>It also timed out on premium monotonicity, which is therefore fuzzed instead of proved.</p>
+<h4 id="paper-6-2-gas-median"><a class="anchor" href="#paper-6-2-gas-median" aria-hidden="true">#</a>6.2 Gas (median)</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th align="right">Gas</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>commit</code></td>
+<td align="right">47,890</td>
+</tr>
+<tr>
+<td><code>register</code> (buy)</td>
+<td align="right">219,601</td>
+</tr>
+<tr>
+<td><code>renew</code></td>
+<td align="right">49,446</td>
+</tr>
+<tr>
+<td><code>setRRset</code></td>
+<td align="right">33,747</td>
+</tr>
+<tr>
+<td><code>setSubname</code></td>
+<td align="right">133,143</td>
+</tr>
+<tr>
+<td><code>safeTransferFrom</code></td>
+<td align="right">65,965</td>
+</tr>
+</tbody></table></div>
+<h4 id="paper-6-3-robustness-rq3"><a class="anchor" href="#paper-6-3-robustness-rq3" aria-hidden="true">#</a>6.3 Robustness (RQ3)</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Misbehaviour</th>
+<th>Single RPC</th>
+<th>Quorum 2 of 2</th>
+<th>Quorum 2 of 3</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Forged storage value</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+</tr>
+<tr>
+<td>Forged value + proof nodes</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+</tr>
+<tr>
+<td>Forged <code>storageHash</code></td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+</tr>
+<tr>
+<td>Missing account proof</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+</tr>
+<tr>
+<td>Forged <code>stateRoot</code> (header) from one provider, in any position</td>
+<td><strong>SERVFAIL here; a fully consistent fabricated world state would be accepted</strong></td>
+<td><strong>detected (SERVFAIL)</strong></td>
+<td><strong>outvoted (correct answer)</strong></td>
+</tr>
+<tr>
+<td>One provider a block behind</td>
+<td>n/a</td>
+<td>uses the block both have</td>
+<td>not treated as disagreement</td>
+</tr>
+<tr>
+<td>One provider down, or returning proofs that do not verify</td>
+<td>SERVFAIL</td>
+<td>SERVFAIL</td>
+<td>another provider serves; fault counted</td>
+</tr>
+<tr>
+<td>A scanned block is reorganised away</td>
+<td>cache flushed within one poll interval</td>
+<td>same</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Wrong contract at the address</td>
+<td>answered with the wrong layout, unless <code>--expected-code-hash</code> is set (then SERVFAIL)</td>
+<td>same</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Record from another TLD / older parent generation</td>
+<td>NXDOMAIN (chain-of-custody check)</td>
+<td>same</td>
+<td>same</td>
+</tr>
+</tbody></table></div>
+<p>All cases are tested against real contracts on Anvil. The tampering proxy confirms that each
+forgery actually changed a reply. The single-RPC &quot;fully consistent fabricated world&quot; case is
+argued, not demonstrated. Building such a world requires producing a state trie that matches the
+forged root. That is exactly what the quorum and light-client modes are designed to stop.</p>
+<h4 id="paper-6-4-measured-performance-rq1-rq2-rq4"><a class="anchor" href="#paper-6-4-measured-performance-rq1-rq2-rq4" aria-hidden="true">#</a>6.4 Measured performance (RQ1, RQ2, RQ4)</h4>
+<p>Setup: Windows 11, 20 logical CPUs, Python 3.14, Anvil with automine, 200 seeded names, resolver
+in-process.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Measurement</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E1</td>
+<td>Verified miss (header + 2 <code>eth_getProof</code> rounds + verification), n = 200</td>
+<td>p50 <strong>6.84 ms</strong>, p90 7.31, p99 7.86</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>Trusted <code>eth_call</code> of the same RRset, n = 200</td>
+<td>p50 <strong>0.30 ms</strong>, p99 0.53</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>Proof JSON per lookup / <code>eth_getProof</code> calls</td>
+<td>22.3 KB / 2.0</td>
+</tr>
+<tr>
+<td>E1b</td>
+<td><code>verify_storage</code> CPU (3 slots), proof depth</td>
+<td>0.21 ms; account proof 3 nodes, storage proofs 4-5 nodes</td>
+</tr>
+<tr>
+<td>E1c</td>
+<td>Cache hits over UDP, 5,000 queries, 50 concurrent</td>
+<td>2,217 qps, p50 21.8 ms (load generator in the same process)</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Change → visible, 30 updates, 1 s poller, 300 s TTL</td>
+<td>p50 <strong>985 ms</strong>, max 1,002 ms</td>
+</tr>
+<tr>
+<td>E4a</td>
+<td>200 concurrent identical misses</td>
+<td><strong>3 RPC calls</strong> (199 shared); <strong>402</strong> measured without single-flight</td>
+</tr>
+<tr>
+<td>E4b</td>
+<td>1,000 unique random names over TCP, no limit</td>
+<td>1,004 RPC calls (1.0 per query)</td>
+</tr>
+<tr>
+<td>E4c</td>
+<td>Same, per-client limit 50/s, burst 100</td>
+<td>client cut off after 122 queries (123 RPC calls)</td>
+</tr>
+</tbody></table></div>
+<p><strong>Interpretation.</strong></p>
+<ul>
+<li><strong>RQ1.</strong> Verification itself is cheap: 0.21 ms of CPU per round. Most of the 6.8 ms is three
+sequential RPC round trips plus generating and parsing roughly 22 KB of proof JSON.<ul>
+<li>On a public network, latency is dominated by round-trip time × 3.</li>
+<li>Header reuse (<code>--header-max-age</code>, on by default) removes one round trip.</li>
+<li>Batching R2 and R3 could remove another.</li>
+<li>Mainnet tries are about 8-10 levels deep rather than 3-5, so proof sizes should grow by
+roughly 2-3x. That is a prediction, not a measurement (E2 below).</li>
+</ul>
+</li>
+<li><strong>RQ2.</strong> Visibility is bounded by the poll interval (about 1 s) plus a few milliseconds,
+independent of the TTL, as designed. With <code>--block-tag safe</code> it grows by about one epoch.</li>
+<li><strong>RQ4.</strong> With single-flight, 200 identical concurrent lookups cost 3 RPC calls; the same
+lookups without it cost 402 (measured), about 134 times more. Unique random names cannot be
+cached, so each one costs exactly one proof round (round 1 proves the name does not exist).
+Per-client limits cap a single source. A distributed flood is bounded only by the number of
+sources and by the provider&#39;s own rate limit; this remains an open problem.</li>
+</ul>
+<p><strong>Not yet measured:</strong></p>
+<ul>
+<li><strong>E2:</strong> proof sizes on a mainnet-sized trie (needs a public RPC).</li>
+<li><strong>E5</strong> with a light client.</li>
+</ul>
+<h4 id="paper-6-5-economics-rq5"><a class="anchor" href="#paper-6-5-economics-rq5" aria-hidden="true">#</a>6.5 Economics (RQ5)</h4>
+<p>Squatting cost of holding N names for T years. The v2 refundable deposit D could be renewed for
+free, so its only cost is the opportunity cost of capital at rate r:</p>
+<p><code>C_v2 = N · D · r · T</code></p>
+<p>v3 charges rent p per name per year:</p>
+<p><code>C_v3 = N · p · T</code></p>
+<p>With N = 1,000 names, T = 10 years, D = 0.01 ETH and r = 4% (gas ignored):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Regime</th>
+<th>Cost</th>
+<th>Ratio to v2</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v2 deposit</td>
+<td>4 ETH</td>
+<td>1x</td>
+</tr>
+<tr>
+<td>v3 rent, 5+ characters (p = 0.005 ETH)</td>
+<td>50 ETH</td>
+<td>12.5x</td>
+</tr>
+<tr>
+<td>v3 rent, 4 characters (p = 0.1 ETH)</td>
+<td>1,000 ETH</td>
+<td>250x</td>
+</tr>
+<tr>
+<td>v3 rent, 3 characters (p = 0.5 ETH)</td>
+<td>5,000 ETH</td>
+<td>1,250x</td>
+</tr>
+</tbody></table></div>
+<p>Rent also makes holding cost grow linearly with time, whereas a deposit costs a one-off amount
+of capital that is eventually returned.</p>
+<hr>
+<h3 id="paper-7-security-analysis"><a class="anchor" href="#paper-7-security-analysis" aria-hidden="true">#</a>7. Security analysis</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Argument</th>
+<th>Evidence</th>
+<th>Residual</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SG1</td>
+<td>Sender is a preimage component of the commitment</td>
+<td>Halmos <code>check_commitmentBindsSender</code>; mutant C6</td>
+<td>Pre-emptive squatting is priced, not prevented</td>
+</tr>
+<tr>
+<td>SG2</td>
+<td><code>_requireAuthorized</code> on every owner path; <code>setSubname</code> checks the parent</td>
+<td>Halmos (symbolic owner/expiry/time); invariant V1; mutants C2, C5</td>
+<td>Operators have owner powers by design</td>
+</tr>
+<tr>
+<td>SG3</td>
+<td>Generations key records and children</td>
+<td>Halmos <code>check_orphanedSubnameIsDead</code>; invariant V5; mutants C1, C4; resolver R2</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SG4</td>
+<td>Every served value passed <code>verify_mpt</code>; chain-of-custody checks; quorum</td>
+<td>§6.3; mutants R1, R3, R6, R7</td>
+<td>With a single provider and no light client, the header is trusted</td>
+</tr>
+<tr>
+<td>SG5</td>
+<td>§4.3 lemma; lease-bounded TTL</td>
+<td>cache tests</td>
+<td>Clocks assumed to advance at the same rate</td>
+</tr>
+<tr>
+<td>SG6</td>
+<td>Zone check before forwarding</td>
+<td><code>test_no_upstream_leak_for_managed_names</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>SG7</td>
+<td>Header-only errors; RRL; cookies; per-client limits; single-flight</td>
+<td>§6.4 E4; mutants R9, R10</td>
+<td>Distributed unique-name floods</td>
+</tr>
+<tr>
+<td>SG8</td>
+<td>Timelock owner; bounded prices and pause; admin has no path to names</td>
+<td>Halmos price/pause checks; deploy test; mutant C8</td>
+<td>Registrar replacement changes rules for new sales after 48 h notice</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="paper-8-threats-to-validity"><a class="anchor" href="#paper-8-threats-to-validity" aria-hidden="true">#</a>8. Threats to validity</h3>
+<ul>
+<li><strong>Local chain.</strong> Anvil&#39;s state trie is tiny and its RPC sits on loopback, so the latency
+figures bound the resolver&#39;s own overhead but not public-network latency.</li>
+<li><strong>Single machine.</strong> The load generator shares a process with the resolver (E1c), so throughput
+figures are lower bounds.</li>
+<li><strong>Hand-chosen mutants.</strong> The 22 mutants were chosen by the author of the code after the tests
+existed, and three were killed only by tests added afterwards. They show that the suite
+catches these specific defects, not that it is adequate; no tool-generated set has been run.</li>
+<li><strong>Verifier test vectors.</strong> The Merkle-Patricia verifier is tested against a reference trie by
+the same author and real proofs from Anvil, not against the Ethereum test vectors or other
+clients.</li>
+<li><strong>Freshness.</strong> The 1 s figure is the resolver&#39;s own overhead on a chain that mines instantly.
+With <code>--block-tag safe</code> on Ethereum, visibility would be on the order of 6 to 13 minutes
+(unmeasured).</li>
+<li><strong>Bounded symbolic execution.</strong> Halmos covers one name and its subname with symbolic storage.</li>
+</ul>
+<hr>
+<h3 id="paper-9-related-work"><a class="anchor" href="#paper-9-related-work" aria-hidden="true">#</a>9. Related work</h3>
+<p><strong>Namecoin (2011)</strong> introduced blockchain naming with commit-reveal (<code>name_new</code> /
+<code>name_firstupdate</code>).</p>
+<p><strong>ENS (EIP-137)</strong> contributes:</p>
+<ul>
+<li>the registry / registrar / resolver split;</li>
+<li>ERC-721 and ERC-1155 ownership;</li>
+<li>rent with a 90-day grace period and a 21-day decaying premium;</li>
+<li>ENSIP-10 wildcard resolution and EIP-3668 CCIP-Read;</li>
+<li>a DNSSEC oracle.</li>
+</ul>
+<p>ENS clients typically trust <code>eth_call</code>.</p>
+<p><strong>Handshake</strong> puts the DNS root on a proof-of-work chain. Its <code>hnsd</code> resolver is an SPV client
+that verifies Urkel-tree proofs against PoW headers. That is the closest analogue to this work&#39;s
+quorum or light-client mode on an EVM chain.</p>
+<p><strong>Ethereum light clients</strong> (the Altair sync protocol; Helios) remove header trust.</p>
+<p><strong>Standards used by the resolver:</strong></p>
+<ul>
+<li>RFC 7766, 7858, 8484, 8767, 9824;</li>
+<li>RFC 7873/9018 (cookies);</li>
+<li>RFC 8467 (padding);</li>
+<li>RFC 9476 (<code>.alt</code>).</li>
+</ul>
+<hr>
+<h3 id="paper-10-limitations-and-future-work"><a class="anchor" href="#paper-10-limitations-and-future-work" aria-hidden="true">#</a>10. Limitations and future work</h3>
+<ol>
+<li><strong>Deploy publicly</strong> and repeat E1-E4 against independent providers and Helios, including E2
+on mainnet-sized tries.</li>
+<li><strong>Proof-carrying DNS.</strong> Ship the header and proofs in an EDNS(0) option so that a verifying
+stub can drop the resolver from the trusted computing base.</li>
+<li><strong>Fewer round trips.</strong> Batch R2 and R3, and prefetch R1 for hot names.</li>
+<li><strong>Distributed-flood defence.</strong> A Bloom filter of registered nodes built from events, used as a
+heuristic to deprioritise lookups of names that were never registered.</li>
+<li><strong>Protocol coverage.</strong> DoQ (RFC 9250); delegation below the 2LD; empty non-terminals; serving
+glue for in-bailiwick nameservers.</li>
+<li><strong>Assurance.</strong> A third-party audit and a whole-system formal specification.</li>
+</ol>
+<hr>
+<h3 id="paper-11-conclusion"><a class="anchor" href="#paper-11-conclusion" aria-hidden="true">#</a>11. Conclusion</h3>
+<p>A naming system&#39;s integrity has to survive translation back into DNS. In this design the resolver
+proves every storage word it serves. It also proves the chain of custody from the TLD to the
+name, and can refuse to rely on any single provider for the header, at a measured local cost of
+6.8 ms per miss, most of it round trips.</p>
+<p>On the contract side, keying data to generations turns a subtle ownership-transition hazard into
+a provable equality. Mutation testing showed its value by finding checks the original suite never
+exercised. What remains is operational: public deployment, an external audit, and measurements at
+network scale.</p>
+<hr>
+<h3 id="paper-references"><a class="anchor" href="#paper-references" aria-hidden="true">#</a>References</h3>
+<ol>
+<li>P. Mockapetris. RFC 1034 / RFC 1035, <em>Domain Names</em>, 1987.</li>
+<li>J. Dickinson et al. RFC 7766, <em>DNS Transport over TCP</em>, 2016.</li>
+<li>Z. Hu et al. RFC 7858, <em>DNS over TLS</em>, 2016.</li>
+<li>P. Hoffman, P. McManus. RFC 8484, <em>DNS Queries over HTTPS</em>, 2018.</li>
+<li>D. Lawrence, W. Kumari, P. Sood. RFC 8767, <em>Serving Stale Data</em>, 2020.</li>
+<li>RFC 9824, <em>Compact Denial of Existence in DNSSEC</em>.</li>
+<li>D. Eastlake, M. Andrews. RFC 7873, <em>DNS Cookies</em>, 2016; O. Surý et al. RFC 9018, <em>Interoperable DNS Server Cookies</em>, 2021.</li>
+<li>A. Mayrhofer. RFC 7830, <em>The EDNS(0) Padding Option</em>, 2016; RFC 8467, <em>Padding Policies</em>, 2018.</li>
+<li>W. Kumari, P. Hoffman. RFC 9476, <em>The .alt Special-Use TLD</em>, 2023.</li>
+<li>EIP-1186 (<code>eth_getProof</code>); EIP-137 (ENS); EIP-712; EIP-721; EIP-3668 (CCIP-Read).</li>
+<li>G. Wood. <em>Ethereum Yellow Paper</em>, Appendices C/D (hex-prefix encoding, MPT).</li>
+<li>Handshake project, <code>hnsd</code>; Namecoin name operations.</li>
+<li>a16z, <em>Helios</em> light client; Ethereum consensus specs, <em>Altair light client sync protocol</em>.</li>
+<li>a16z, <em>Halmos</em>; Trail of Bits, <em>Slither</em>.</li>
+</ol>
+<hr>
+<h3 id="paper-appendix-a-reproducing"><a class="anchor" href="#paper-appendix-a-reproducing" aria-hidden="true">#</a>Appendix A: Reproducing</h3>
+<pre><code class="language-bash">git clone --recurse-submodules https://github.com/n3m026/verified-dns-gateway.git
+cd verified-dns-gateway
+forge test --profile ci &amp;&amp; halmos --contract BdnsV3HalmosTest
+cd resolver &amp;&amp; pip install -e &quot;.[dev]&quot; &amp;&amp; REQUIRE_ANVIL=1 pytest &amp;&amp; cd ..
+python scripts/mutation_check.py
+python bench/run_bench.py          # writes bench/results/results.json
+</code></pre>
+<h3 id="paper-appendix-b-slot-derivation-used-by-the-resolver"><a class="anchor" href="#paper-appendix-b-slot-derivation-used-by-the-resolver" aria-hidden="true">#</a>Appendix B: Slot derivation used by the resolver</h3>
+<pre><code>node        = keccak256(utf8(name))
+base        = keccak256(node ‖ uint256(13))                 # _names
+word0       = expiresAt | parentGeneration &lt;&lt; 64 | depth &lt;&lt; 128
+word1       = parent node
+gen_slot    = keccak256(node ‖ uint256(14))                 # generation
+rrset_slot  = keccak256(uint256(rrtype) ‖ keccak256(uint256(gen) ‖ keccak256(node ‖ uint256(15))))
+</code></pre>
+
+</section>
+</main>
+</div>
+</body>
+</html>
