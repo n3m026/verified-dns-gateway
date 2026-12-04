@@ -114,8 +114,11 @@ jobs:
       - name: Install Halmos
         run: pip install "halmos==${HALMOS_VERSION}"
 
-      - name: Halmos
+      - name: Halmos (v2 reference contract)
         run: halmos --contract SecureDNSRegistryHalmosTest
+
+      - name: Halmos (v3 registry + registrar)
+        run: halmos --contract BdnsV3HalmosTest
 
   resolver:
     name: Resolver (pytest + Bandit)
@@ -181,11 +184,37 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run typecheck
-      - name: Test (ABI drift check may not skip)
+      - name: Test (ABI drift and wallet e2e against anvil may not skip)
         env:
           REQUIRE_ARTIFACT: "1"
+          REQUIRE_ANVIL: "1"
         run: npm test
       - run: npm run build
+
+  mutation:
+    name: Mutation check (22 hand-written mutants must be killed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [forge, resolver]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install resolver
+        run: pip install -e "resolver[dev]"
+
+      - name: Mutation check (contracts + resolver)
+        run: python scripts/mutation_check.py
 
   container-security:
     name: Container images + Trivy

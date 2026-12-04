@@ -1,0 +1,85 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.6",
+    "cpu_count": 20,
+    "chain": "anvil (automine, local)",
+    "names": 200,
+    "seed_seconds": 5.9
+  },
+  "E1_miss_vs_eth_call": {
+    "verified_lookup": {
+      "n": 200,
+      "p50_ms": 6.835,
+      "p90_ms": 7.309,
+      "p99_ms": 7.856,
+      "mean_ms": 6.933
+    },
+    "trusted_eth_call": {
+      "n": 200,
+      "p50_ms": 0.303,
+      "p90_ms": 0.404,
+      "p99_ms": 0.529,
+      "mean_ms": 0.329
+    },
+    "eth_getProof_calls_per_lookup": 2.0,
+    "proof_json_bytes_per_lookup": 22280
+  },
+  "E1b_verify_cpu": {
+    "verify_storage_us_per_call_3_slots": 212.9,
+    "account_proof_nodes": 3,
+    "storage_proof_nodes": [
+      4,
+      4,
+      5
+    ]
+  },
+  "E1c_cache_hit_udp": {
+    "queries": 5000,
+    "concurrency": 50,
+    "qps": 2217,
+    "latency": {
+      "n": 5000,
+      "p50_ms": 21.78,
+      "p90_ms": 23.477,
+      "p99_ms": 30.218,
+      "mean_ms": 22.104
+    },
+    "note": "client and server in one Python process on loopback"
+  },
+  "E3_freshness": {
+    "updates": 30,
+    "poll_interval_s": 1.0,
+    "ttl_s": 300,
+    "change_to_visible": {
+      "n": 30,
+      "p50_ms": 985.172,
+      "p90_ms": 996.467,
+      "p99_ms": 1001.847,
+      "mean_ms": 974.613
+    },
+    "max_ms": 1001.8
+  },
+  "E4_abuse": {
+    "singleflight": {
+      "concurrent_identical_misses": 200,
+      "rpc_calls": 3,
+      "shared": 199,
+      "rpc_calls_without_singleflight": 402,
+      "note": "rpc_calls_without_singleflight was measured in a later run (2026-12-03); it is a call count and does not depend on machine speed. All timings in this file are from the original run."
+    },
+    "random_subdomain_flood_no_limit": {
+      "queries_sent_until_cut_off": 1000,
+      "rpc_calls": 1004,
+      "rpc_calls_per_answered_query": 1.0,
+      "wall_s": 3.59
+    },
+    "random_subdomain_flood_with_limit_50qps_burst100": {
+      "queries_sent_until_cut_off": 122,
+      "rpc_calls": 123,
+      "rpc_calls_per_answered_query": 1.01,
+      "wall_s": 0.45,
+      "note": "The cut-off point depends on how fast the client sends: a client slower than 50 queries/s is never cut off, by design."
+    }
+  }
+}

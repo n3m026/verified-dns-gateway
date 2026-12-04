@@ -1,0 +1,75 @@
+# Alert rules for the resolver. Metric names come from resolver/src/bdns_resolver/metrics.py;
+# thresholds match the SLOs in docs/OPERATIONS.md. Each alert names its runbook section.
+groups:
+  - name: bdns-resolver
+    rules:
+      - alert: BdnsResolverDown
+        expr: up{job="bdns-resolver"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "resolver not scraped for 1 minute"
+          runbook: "docs/OPERATIONS.md#resolver-down"
+
+      - alert: BdnsChainPollStale
+        # The invalidation poller proves the RPC works and keeps answers fresh.
+        expr: time() - bdns_last_poll_timestamp_seconds > 30
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "no successful chain poll for 30 s: answers fall back to TTL expiry"
+          runbook: "docs/OPERATIONS.md#rpc-outage"
+
+      - alert: BdnsProofFailures
+        # Any proof failure means an RPC returned data that does not verify: a bug, a
+        # misconfigured registry address/code hash, or a lying provider. Never ignore.
+        expr: increase(bdns_proof_failures_total[5m]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "proof verification failed (possible lying or compromised RPC provider)"
+          runbook: "docs/OPERATIONS.md#proof-failures"
+
+      - alert: BdnsProviderDisagreement
+        # Queries are still answered (the provider was outvoted or skipped), but one provider
+        # is returning headers or proofs that do not match the others.
+        expr: |
+          increase(bdns_header_disagreements_total[10m]) > 0
+            or increase(bdns_provider_bad_proofs_total[10m]) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "an RPC provider disagreed with the quorum or returned a bad proof"
+          runbook: "docs/OPERATIONS.md#provider-disagreement"
+
+      - alert: BdnsChainReorg
+        expr: increase(bdns_reorgs_total[1h]) > 3
+        labels: { severity: ticket }
+        annotations:
+          summary: "repeated chain reorganisations: the cache keeps being flushed"
+          runbook: "docs/OPERATIONS.md#reorg"
+
+      - alert: BdnsServfailRatio
+        expr: |
+          sum(rate(bdns_queries_total{rcode="SERVFAIL"}[5m]))
+            / clamp_min(sum(rate(bdns_queries_total[5m])), 1e-9) > 0.01
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "more than 1% of queries are SERVFAIL (SLO: 99.9% non-SERVFAIL)"
+          runbook: "docs/OPERATIONS.md#servfail"
+
+      - alert: BdnsRpcLatencyHigh
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(bdns_rpc_latency_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "p99 RPC latency above 1 s: cache misses are slow"
+          runbook: "docs/OPERATIONS.md#slow-rpc"
+
+      - alert: BdnsRateLimitingHeavy
+        expr: sum(rate(bdns_rate_limited_total[5m])) > 50
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "sustained rate limiting: a flood or a misbehaving client"
+          runbook: "docs/OPERATIONS.md#abuse"
