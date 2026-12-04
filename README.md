@@ -74,7 +74,7 @@ reproduce every one of them but has not yet run on these changes.**
 | Mutation testing | **22/22 mutants killed** (`scripts/mutation_check.py`: 10 contract, 12 resolver; hand-chosen, see Limitations) |
 | Resolver | **158 pytest pass, 95% branch coverage**, Bandit 0, incl. Anvil end-to-end with forged-proof, lying-provider quorum, provider failover, a real reorganisation, code-hash and < 2 s invalidation tests |
 | Dashboard | **84 vitest** incl. ABI drift against both artifacts and an end-to-end run of the whole app (look up, register wizard, records, subname, renew, transfer) against real contracts on Anvil; ESLint, typecheck, `npm audit` 0, build |
-| Stack | Deployer + resolver run natively against Anvil: **17/17** resolver-side smoke checks (Docker was not available for the 4 dashboard checks) |
+| Stack | `docker compose up` in CI (run 47412136948): **21/21** end-to-end smoke checks, incl. the 4 dashboard checks |
 
 ### Performance (local Anvil, loopback; `bench/run_bench.py`)
 
